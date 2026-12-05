@@ -2065,3 +2065,10 @@ dialog.modal textarea {
 .sidebar .form-group:has(> #filter-size-gt) {
   display: none !important;
 }
+
+/* Multi-image cards wrap the thumbnail in .thumbnail-wrapper with an inline 276px
+   width (from the fixed 300px card era); let it span the card like single images. */
+.file-grid .file-item-detailed .thumbnail-wrapper {
+  width: 100% !important;
+  max-width: 100% !important;
+}
