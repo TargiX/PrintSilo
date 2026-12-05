@@ -20,7 +20,8 @@ const PRINTSILO_FORK = true;
       recursive: true,
       force: false,
       errorOnExist: false,
-      filter: (src) => !/^(Singleton(Lock|Socket|Cookie)|DevToolsActivePort)$/.test(pathMod.basename(src))
+      // Skip lock files, backup copies and Chromium caches; they are large and rebuildable.
+      filter: (src) => !/^(Singleton(Lock|Socket|Cookie)|DevToolsActivePort|backup[-_].*\.db.*|Cache|Code Cache|GPUCache|DawnGraphiteCache|DawnWebGPUCache|Crashpad|logs)$/.test(pathMod.basename(src))
     });
     console.log('[PrintSilo] Copied Printventory library from', legacy);
   } catch (error) {
