@@ -2072,3 +2072,16 @@ dialog.modal textarea {
   width: 100% !important;
   max-width: 100% !important;
 }
+
+/* ---------- Compact Detailed cards ----------
+   Rows are a fixed height for the virtual grid (renderer: 432). The card holds the
+   image, the name and at most two metadata rows; license lives in Details. */
+.file-grid .file-item.file-item-detailed,
+.file-grid .parent-model-group.file-item-detailed {
+  height: 432px !important;
+  min-height: 432px !important;
+  max-height: 432px !important;
+}
+.file-grid .file-item-detailed .metadata-item.license-item {
+  display: none !important;
+}

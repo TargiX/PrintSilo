@@ -105,7 +105,7 @@
     const tile = previewTilePx(contentWidth, previewColumns, previewGap);
     const detailedColumns = detailedColumnCount(contentWidth, spec.itemWidth || 300);
     const columns = view === 'list' ? 1 : (view === 'preview' ? previewColumns : detailedColumns);
-    const rowHeight = view === 'preview' ? tile : (view === 'list' ? 56 : (Number(spec.itemHeight) || 520));
+    const rowHeight = view === 'preview' ? tile : (view === 'list' ? 56 : (Number(spec.itemHeight) || 432));
     const verticalGap = view === 'preview' ? previewGap : (view === 'list' ? 0 : 20);
     const next = {
       width: gridWidth,

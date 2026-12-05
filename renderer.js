@@ -26901,7 +26901,8 @@ function renderVirtualGrid(models) {
         : getPreviewTileDims(),
     'detailed': mobileDetailed && mobileLibraryColumns()
       ? { width: mobileDetailed.width, height: mobileDetailed.height, itemWidth: mobileDetailed.width }
-      : { width: 300, height: 520, itemWidth: 300 }
+      // PrintSilo: 432 fits image, name and two metadata rows; 520 left a dead band.
+      : { width: 300, height: 432, itemWidth: 300 }
   };
 
   const dimensions = viewDimensions[currentGridView] || viewDimensions['detailed'];
