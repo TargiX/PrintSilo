@@ -14113,8 +14113,29 @@ ipcMain.handle('delete-thumbnail', async (event, filePath, index) => {
 // Update the checkForUpdates function to track user's response
 async function checkForUpdates(isBeta = false) {
   if (PRINTSILO_FORK) {
-    // PrintSilo ships its own builds; report the running version so no dialog appears.
-    return version;
+    // PrintSilo: latest GitHub release of the fork (tag "vX.Y.Z"); falls back to the
+    // running version, which shows no dialog.
+    return new Promise((resolve) => {
+      const req = https.get({
+        hostname: 'api.github.com',
+        path: '/repos/TargiX/PrintSilo/releases/latest',
+        headers: { 'User-Agent': `PrintSilo/${version}`, Accept: 'application/vnd.github+json' },
+        timeout: 4000
+      }, (res) => {
+        let data = '';
+        res.on('data', (chunk) => { data += chunk; });
+        res.on('end', () => {
+          try {
+            const tag = String(JSON.parse(data).tag_name || '').replace(/^v/i, '');
+            resolve(/^\d+\.\d+(\.\d+)?$/.test(tag) ? tag : version);
+          } catch (_) {
+            resolve(version);
+          }
+        });
+      });
+      req.on('timeout', () => req.destroy());
+      req.on('error', () => resolve(version));
+    });
   }
   try {
     // First check if we've already shown update dialog this session
@@ -14190,6 +14211,10 @@ ipcMain.handle('check-for-updates', async (event, isBeta) => {
 });
 
 ipcMain.handle('open-update-page', async (event, isBeta) => {
+  if (PRINTSILO_FORK) {
+    await shell.openExternal('https://github.com/TargiX/PrintSilo/releases/latest');
+    return;
+  }
   const url = isBeta ? 
     'https://printventory.com/beta.html' : 
     'https://printventory.com/public.html';
