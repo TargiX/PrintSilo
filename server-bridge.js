@@ -590,6 +590,7 @@
     'deleteMetadata': 'delete-metadata',
     'getModelTags': 'get-model-tags',
     'getGroupTags': 'get-group-tags',
+    'getTagsForModels': 'get-tags-for-models',
     'getTagsForPaths': 'get-tags-for-paths',
     'applyTagsToModels': 'apply-tags-to-models',
     'saveModelTags': 'save-model-tags',

@@ -204,6 +204,7 @@ contextBridge.exposeInMainWorld('electron', {
   onOpenMetadataEditor: (callback) => ipcRenderer.on('open-metadata-editor', callback),
   getModelTags: (modelId) => ipcRenderer.invoke('get-model-tags', modelId),
   getGroupTags: (modelIds) => ipcRenderer.invoke('get-group-tags', modelIds),
+  getTagsForModels: (modelIds) => ipcRenderer.invoke('get-tags-for-models', modelIds),
   getTagsForPaths: (filePaths) => ipcRenderer.invoke('get-tags-for-paths', filePaths),
   applyTagsToModels: (filePaths, change) => ipcRenderer.invoke('apply-tags-to-models', filePaths, change),
   saveModelTags: (modelId, tagIds) => ipcRenderer.invoke('save-model-tags', modelId, tagIds),

@@ -11391,6 +11391,32 @@ async function getGroupTagsHandler(event, modelIds) {
 ipcMain.handle('get-group-tags', getGroupTagsHandler);
 ipcHandlerRegistry.set('get-group-tags', getGroupTagsHandler);
 
+// PrintSilo: tags for many cards in one query (Detailed view asked once per card).
+async function getTagsForModelsHandler(event, modelIds) {
+  const ids = (Array.isArray(modelIds) ? modelIds : [])
+    .map((id) => Number(id))
+    .filter((id) => Number.isInteger(id) && id > 0);
+  const result = {};
+  if (!ids.length) return result;
+  for (let i = 0; i < ids.length; i += 500) {
+    const chunk = ids.slice(i, i + 500);
+    const placeholders = chunk.map(() => '?').join(',');
+    const rows = cachedPrepare(`
+      SELECT mt.model_id AS id, t.name AS name
+      FROM model_tags mt
+      JOIN tags t ON t.id = mt.tag_id
+      WHERE mt.model_id IN (${placeholders})
+    `).all(...chunk);
+    for (const row of rows) {
+      if (!row.name) continue;
+      (result[row.id] || (result[row.id] = [])).push(row.name);
+    }
+  }
+  return result;
+}
+ipcMain.handle('get-tags-for-models', getTagsForModelsHandler);
+ipcHandlerRegistry.set('get-tags-for-models', getTagsForModelsHandler);
+
 const TAG_PATH_BIND_CHUNK = 400;
 
 function uniqueTagStrings(values) {

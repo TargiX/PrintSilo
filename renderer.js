@@ -1503,6 +1503,30 @@ function shortFolderLabel(dirLabel) {
   return parts.length ? parts[parts.length - 1] : text;
 }
 
+// PrintSilo: cards that appear in the same frame share one tag query instead of one IPC each.
+const pendingCardTagRequests = new Map();
+let cardTagFlushTimer = null;
+function getCardTagsBatched(modelId) {
+  if (!window.electron?.getTagsForModels) return window.electron.getModelTags(modelId);
+  return new Promise((resolve, reject) => {
+    const list = pendingCardTagRequests.get(modelId) || [];
+    list.push({ resolve, reject });
+    pendingCardTagRequests.set(modelId, list);
+    if (cardTagFlushTimer) return;
+    cardTagFlushTimer = setTimeout(async () => {
+      cardTagFlushTimer = null;
+      const batch = new Map(pendingCardTagRequests);
+      pendingCardTagRequests.clear();
+      try {
+        const byId = await window.electron.getTagsForModels([...batch.keys()]);
+        for (const [id, waiters] of batch) waiters.forEach((w) => w.resolve(byId?.[id] || []));
+      } catch (error) {
+        for (const waiters of batch.values()) waiters.forEach((w) => w.reject(error));
+      }
+    }, 16);
+  });
+}
+
 // Detailed cards share the leftover width instead of leaving centred gutters.
 function detailedStretchedItemWidth(availableWidth, columns, gap) {
   const cols = Math.max(1, columns | 0);
@@ -25010,7 +25034,8 @@ function createModelItem(model, viewMode = null, thumbPriority = THUMB_PRIORITY_
         tagsValueSpanSync.setAttribute('title', tagsDisplay);
       }
     } else {
-      // Create item and load tags asynchronously
+      // Create item and load tags asynchronously (hidden until tags arrive)
+      tagsItem.classList.add('tags-pending');
       tagsItem.innerHTML = `
         <span class="metadata-icon">🏷️</span>
         <span class="metadata-value tags-info" style="color: #666"></span>
@@ -25045,7 +25070,7 @@ function createModelItem(model, viewMode = null, thumbPriority = THUMB_PRIORITY_
           
           // Load tags using model ID
           if (modelId) {
-            const tags = await window.electron.getModelTags(modelId);
+            const tags = await getCardTagsBatched(modelId);
             if (tags && tags.length > 0) {
               const tagNames = tags.map(t => (typeof t === 'string' ? t : (t.name || t))).filter(Boolean);
               tagNames.sort((a, b) => a.localeCompare(b)); // Sort tags alphabetically
@@ -25056,6 +25081,7 @@ function createModelItem(model, viewMode = null, thumbPriority = THUMB_PRIORITY_
                 tagsValueSpan.setAttribute('title', tagsText); // Show full tag list on hover
                 tagsValueSpan.style.color = '#ccc';
               }
+              tagsItem.classList.remove('tags-pending');
             } else {
               // Remove the tags item if no tags found
               tagsItem.remove();
