@@ -66,6 +66,40 @@
   };
   const MENU_DROP = new Set(['Discord', 'Patreon']);
 
+  // Tools: everyday managers first, library chores next, setup and maintenance under
+  // Advanced with Purge last and apart. Items a future upstream release adds land in
+  // Advanced, so nothing disappears.
+  const TOOLS_LAYOUT = [
+    ['Print Queue', 'Collections', 'Tag Manager', 'Filament Manager', 'Printer Manager', 'Parts Manager'],
+    ['De-Dup', 'Organize Library', 'Recently Removed', 'Print Roulette'],
+    ['Backup/Restore']
+  ];
+  const ADVANCED_LAYOUT = [
+    ['Clear New Flag', 'Generate Missing Thumbnails', 'Regenerate Thumbnails', 'Metadata Manager', 'Jobs Manager'],
+    ['Browser Extension', 'MCP Server'],
+    ['Purge Models']
+  ];
+
+  function arrangeTools(items) {
+    const byLabel = new Map();
+    const extra = [];
+    items.forEach((item) => {
+      if (!item || item.type === 'separator') return;
+      if (typeof item.label === 'string' && !byLabel.has(item.label)) byLabel.set(item.label, item);
+      else extra.push(item);
+    });
+    const take = (label) => { const item = byLabel.get(label); byLabel.delete(label); return item; };
+    const groups = (layout) => layout.map((g) => g.map(take).filter(Boolean));
+    const main = groups(TOOLS_LAYOUT);
+    const advanced = groups(ADVANCED_LAYOUT);
+    advanced.splice(advanced.length - 1, 0, [...byLabel.values(), ...extra]);
+    const flat = (gs) => gs.filter((g) => g.length).reduce((out, g) => (out.length ? [...out, { type: 'separator' }, ...g] : g), []);
+    const advancedItems = flat(advanced);
+    const out = flat(main);
+    if (advancedItems.length) out.push({ type: 'separator' }, { label: 'Advanced', submenu: advancedItems });
+    return out;
+  }
+
   function brandMenuTemplate(items) {
     if (!Array.isArray(items)) return items;
     const out = [];
@@ -75,6 +109,7 @@
       const next = { ...item };
       if (typeof next.label === 'string') next.label = MENU_LABELS[next.label] || renameText(next.label);
       if (Array.isArray(next.submenu)) next.submenu = brandMenuTemplate(next.submenu);
+      if (next.label === 'Tools' && Array.isArray(next.submenu)) next.submenu = arrangeTools(next.submenu);
       out.push(next);
     });
     // Dropping entries can leave two separators in a row.

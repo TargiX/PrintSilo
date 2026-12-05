@@ -58,9 +58,10 @@ test.describe('Printventory features', () => {
     await expect(window.locator('#printed-select')).toBeVisible();
     await expect(window.locator('#tag-filter')).toBeVisible();
     await expect(window.locator('#filament-filter')).toBeVisible();
-    await expect(window.locator('#invert-filter-button')).toBeVisible();
+    // PrintSilo hides Invert Filters; the filament row is the last control in the stack.
+    await expect(window.locator('#invert-filter-button')).toBeHidden();
     const invertClipped = await window.evaluate(() => {
-      const btn = document.getElementById('invert-filter-button');
+      const btn = document.getElementById('filament-filter')?.closest('.form-group');
       const sidebar = document.querySelector('.sidebar');
       if (!btn || !sidebar) return true;
       btn.scrollIntoView({ block: 'end' });

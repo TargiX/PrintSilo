@@ -18710,9 +18710,18 @@ async function handleFileClick(event, filePath) {
     const normalizedFilePath = normalizePathForComparison(filePath);
     
     if (!isMultiSelectMode) {
+      // Cmd/Ctrl-click on a second card keeps the model that was open in the selection.
+      const openPath = detailsPanel && !detailsPanel.classList.contains('hidden') ? getCurrentModelFilePath() : null;
       isMultiSelectMode = true;
       selectedModels.clear();
-      
+      if (openPath && normalizePathForComparison(openPath) !== normalizedFilePath) {
+        addToSelectedModels(openPath);
+        const openNorm = normalizePathForComparison(openPath);
+        document.querySelectorAll('.file-item').forEach(item => {
+          if (normalizePathForComparison(item.getAttribute('data-filepath') || '') === openNorm) item.classList.add('selected');
+        });
+      }
+
       // Update UI to reflect multi-select mode
       if (button) {
         button.textContent = 'Exit Multi-Edit Mode';

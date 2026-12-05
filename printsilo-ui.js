@@ -175,7 +175,59 @@
     }, { passive: true });
   }
 
+  // Multi-Edit sat at the bottom of "More filters"; as "Select" it sits next to Scan folder
+  // and Show all. Upstream keeps writing its own labels into the button; map them back.
+  function selectButton() {
+    const toggle = document.getElementById('edit-mode-toggle');
+    const showAll = document.getElementById('view-library-button');
+    if (!toggle || !showAll || toggle.dataset.moved === '1') return;
+    toggle.dataset.moved = '1';
+    const oldGroup = toggle.closest('.form-group');
+    showAll.insertAdjacentElement('afterend', toggle);
+    if (oldGroup && !oldGroup.children.length) oldGroup.hidden = true;
+    toggle.title = 'Select several models to edit them together (or Cmd-click cards)';
+    const relabel = () => {
+      const text = toggle.textContent;
+      const want = /exit/i.test(text) ? 'Done' : /multi-edit/i.test(text) ? 'Select' : text;
+      if (want !== text) toggle.textContent = want;
+    };
+    new MutationObserver(relabel).observe(toggle, { childList: true, characterData: true, subtree: true });
+    relabel();
+  }
+
+  // Print Queue (the status board) was only reachable from the Tools menu; give it a tab.
+  function queueTool() {
+    const tools = document.querySelector('.sidebar-tools');
+    if (!tools || document.getElementById('ps-queue-button')) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'ps-queue-button';
+    button.className = 'icon-button';
+    button.title = 'Print Queue';
+    button.innerHTML = '<svg class="tool-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></svg><span>Queue</span>';
+    button.addEventListener('click', () => window.PrintQueueUI && window.PrintQueueUI.openBoard());
+    tools.insertBefore(button, tools.firstChild);
+  }
+
+  // Sort By listed 24 options; keep one or two per field people actually sort by. Others are
+  // hidden, not removed, so a saved or programmatic sort value still selects.
+  const SORT_KEEP = new Set([
+    'date-desc', 'date-asc', 'dateadded-desc', 'dateadded-asc', 'name-asc', 'name-desc',
+    'size-desc', 'size-asc', 'designer-asc', 'printstatus-asc', 'lastprinted-desc', 'rating-desc'
+  ]);
+  function trimSort() {
+    const select = document.getElementById('sort-select');
+    if (!select || select.dataset.trimmed === '1') return;
+    select.dataset.trimmed = '1';
+    Array.from(select.options).forEach((option) => {
+      if (!SORT_KEEP.has(option.value)) option.hidden = true;
+    });
+  }
+
   function init() {
+    selectButton();
+    queueTool();
+    trimSort();
     wireLiveSearch();
     tidyLabels();
     groupPrintStatusOptions();
@@ -184,6 +236,17 @@
     bundlePathBreadcrumb();
     stickySidebarHead();
   }
+
+  // MIT asks for no acceptance; the first-run "Terms of Service" modal only blocked the
+  // first launch (Decline quit the app). Accept it the moment upstream opens it; CSS keeps
+  // it from painting. Runs now, before upstream's DOMContentLoaded check opens it.
+  (function skipLicenseGate() {
+    const dialog = document.getElementById('terms-of-service-dialog');
+    if (!dialog) return;
+    new MutationObserver(() => {
+      if (dialog.open) document.getElementById('accept-terms')?.click();
+    }).observe(dialog, { attributes: true, attributeFilter: ['open'] });
+  })();
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);

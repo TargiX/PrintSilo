@@ -2494,3 +2494,65 @@ body.mobile-ui .sidebar > .ps-sidebar-head {
   max-width: 100% !important;
   box-sizing: border-box !important;
 }
+
+
+/* ---------- Audit: controls that did nothing useful ----------
+   Invert flipped one filter chosen by a hidden order; the search bar already has NOT.
+   A model has one designer, license and parent, so "Match: All" with two chips never
+   matched anything; Any stays the only behaviour. The empty Saved searches block shows
+   again once a filter is active (to save it) or a search is saved. The first-run license
+   modal is accepted by printsilo-ui.js and never paints. */
+.sidebar .form-group:has(> #invert-filter-button),
+#designer-combine-row,
+#parentModel-combine-row,
+#license-combine-row,
+.sidebar:not(:has(#current-filter.visible)) .saved-searches-under-search:has(#saved-searches-sidebar-list > .feature-muted:only-child),
+#terms-of-service-dialog {
+  display: none !important;
+}
+
+/* "Select" (upstream Multi-Edit toggle) joins Scan folder and Show all as a third button. */
+.sidebar .sidebar-chrome > #edit-mode-toggle {
+  flex: 1 1 0 !important;
+  width: auto !important;
+  min-width: 0 !important;
+  height: 34px !important;
+  margin: 0 0 14px !important;
+  padding: 0 10px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 7px !important;
+  background: var(--ui-surface) !important;
+  border: none !important;
+  color: var(--ui-text-2) !important;
+  box-shadow: none !important;
+  transform: none !important;
+  border-radius: 8px !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  white-space: nowrap;
+  transition: background-color .15s ease, color .15s ease !important;
+}
+.sidebar .sidebar-chrome > #edit-mode-toggle::before {
+  content: "";
+  flex: 0 0 15px;
+  width: 15px;
+  height: 15px;
+  background-color: currentColor;
+  opacity: 0.85;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='3.5' width='17' height='17' rx='3.5'/%3E%3Cpath d='M8 12.5l2.8 2.8L16 9.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='3.5' width='17' height='17' rx='3.5'/%3E%3Cpath d='M8 12.5l2.8 2.8L16 9.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.sidebar .sidebar-chrome > #edit-mode-toggle:hover {
+  background: var(--ui-raised) !important;
+  color: var(--ui-text) !important;
+}
+.sidebar .sidebar-chrome > #edit-mode-toggle.active {
+  color: var(--ui-accent) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-accent) 45%, transparent) !important;
+}
+/* Six visible tabs since Queue joined (Roulette stays hidden). */
+.sidebar .icon-buttons-container.sidebar-tools {
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+}
