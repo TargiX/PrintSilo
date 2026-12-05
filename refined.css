@@ -2240,6 +2240,7 @@ dialog.modal textarea {
 /* Flatten is a rare group-wide action: a quiet text link on its own line. */
 .model-details #flatten-parent-button {
   flex: 0 0 100% !important;
+  margin-top: 6px !important;
   width: auto !important;
   height: auto !important;
   min-width: 0 !important;
@@ -2422,4 +2423,74 @@ dialog.modal textarea {
 }
 .bundle-contents-list-item:hover {
   color: var(--ui-text) !important;
+}
+
+/* ---------- Sidebar head ----------
+   Tool tabs stay pinned at the top of the scrolling sidebar; the brand row folds away
+   once you scroll (printsilo-ui.js toggles .ps-head-folded). Short, low-contrast motion. */
+.sidebar > .ps-sidebar-head {
+  position: sticky;
+  top: -8px;
+  z-index: 5;
+  flex-shrink: 0;
+  align-self: stretch;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: -8px;
+  padding-top: 8px;
+  background: inherit;
+}
+.sidebar > .ps-sidebar-head > .sidebar-brand {
+  max-height: 60px;
+  overflow: hidden;
+  transition: max-height 0.22s ease, opacity 0.18s ease, transform 0.22s ease, padding-bottom 0.22s ease;
+}
+.sidebar.ps-head-folded > .ps-sidebar-head > .sidebar-brand {
+  max-height: 0;
+  padding-bottom: 0 !important;
+  opacity: 0;
+  transform: translateY(-6px);
+}
+.sidebar > .ps-sidebar-head > .sidebar-tools {
+  transition: border-color 0.22s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar > .ps-sidebar-head > .sidebar-brand { transition: none; }
+}
+body.mobile-ui .sidebar > .ps-sidebar-head {
+  position: static;
+  margin-top: 0;
+  padding-top: 0;
+}
+
+/* ---------- Picker buttons ----------
+   ☰ / + beside pickers in the details panels: same look, even spacing. The select now
+   sits half a button away from ☰, and the two buttons touch, so the glyph centres are
+   evenly spaced (they used to sit 23px and 40px apart). */
+.model-details .designer-input-container,
+.model-details .tags-input-container {
+  gap: 0 !important;
+}
+.model-details .designer-input-container > select,
+.model-details .tags-input-container > select {
+  margin-right: 16px !important;
+}
+.model-details .designer-input-container > .icon-button,
+.model-details .tags-input-container > .icon-button {
+  width: 32px !important;
+  min-width: 32px !important;
+}
+
+/* ---------- Numeric filters ----------
+   The nested groups inherited the 16px sidebar group inset and content-box inputs,
+   so the right column ran 18px past the panel edge. */
+.sidebar .numeric-filters-grid > .form-group {
+  padding: 0 !important;
+  margin: 0 !important;
+  min-width: 0;
+}
+.sidebar .numeric-filters-grid input {
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
 }

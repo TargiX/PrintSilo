@@ -144,6 +144,37 @@
     render();
   }
 
+
+  // Sidebar head: the tool tabs stay pinned while the sidebar scrolls; the brand row above
+  // them folds away after the first few pixels and comes back at the top. Nodes are moved
+  // (ids and listeners stay), into a wrapper that is a direct child of the scrolling sidebar
+  // so position: sticky works.
+  function stickySidebarHead() {
+    const sidebar = document.querySelector('.sidebar');
+    const chrome = sidebar && sidebar.querySelector(':scope > .sidebar-chrome');
+    const brand = chrome && chrome.querySelector(':scope > .sidebar-brand');
+    const tools = chrome && chrome.querySelector(':scope > .sidebar-tools');
+    if (!brand || !tools || sidebar.querySelector(':scope > .ps-sidebar-head')) return;
+    const head = document.createElement('div');
+    head.className = 'ps-sidebar-head';
+    const banner = document.getElementById('maintenance-banner');
+    head.append(brand);
+    if (banner && banner.parentElement === chrome) head.append(banner);
+    head.append(tools);
+    sidebar.insertBefore(head, chrome);
+    let folded = false;
+    let frame = 0;
+    sidebar.addEventListener('scroll', () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        // Hysteresis so the fold does not flicker around the threshold.
+        const next = folded ? sidebar.scrollTop > 4 : sidebar.scrollTop > 24;
+        if (next !== folded) { folded = next; sidebar.classList.toggle('ps-head-folded', folded); }
+      });
+    }, { passive: true });
+  }
+
   function init() {
     wireLiveSearch();
     tidyLabels();
@@ -151,6 +182,7 @@
     organizeModelDetails();
     quietSlicedEmptyState();
     bundlePathBreadcrumb();
+    stickySidebarHead();
   }
 
   if (document.readyState === 'loading') {

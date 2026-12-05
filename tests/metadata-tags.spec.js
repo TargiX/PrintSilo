@@ -34,7 +34,7 @@ async function ensureGridLoaded() {
  */
 async function openNthModelDetails(n) {
   const targetPath = await getNthModelPath(n);
-  const item = window.locator('.file-grid .file-item[data-filepath]').nth(n - 1);
+  const item = window.locator(`.file-grid .file-item[data-filepath="${cssEscapeAttr(targetPath)}"]`).first();
   const openPath = await window.evaluate(() => {
     const details = document.getElementById('model-details');
     if (!details || details.classList.contains('hidden')) return null;
@@ -78,9 +78,21 @@ async function getFirstModelPath() {
  */
 async function getNthModelPath(n) {
   await expandParentGroups();
-  const item = window.locator('.file-grid .file-item[data-filepath]').nth(n - 1);
-  await expect(item).toHaveAttribute('data-filepath', /.+/);
-  return await item.getAttribute('data-filepath');
+  // Grid position is not stable: models that share a parent are drawn as a group, in the
+  // group's own order. Number the models by file name instead, so "model 1" is always the
+  // same file across tests.
+  const first = window.locator('.file-grid .file-item[data-filepath]').first();
+  await expect(first).toHaveAttribute('data-filepath', /.+/);
+  const paths = await window.locator('.file-grid .file-item[data-filepath]').evaluateAll(
+    (els) => Array.from(new Set(els.map((el) => el.getAttribute('data-filepath')).filter(Boolean)))
+  );
+  paths.sort((a, b) => a.localeCompare(b));
+  expect(paths.length).toBeGreaterThanOrEqual(n);
+  return paths[n - 1];
+}
+
+function cssEscapeAttr(value) {
+  return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
 /** Get model data from main process via renderer. */

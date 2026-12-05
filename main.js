@@ -5831,6 +5831,9 @@ const getAllModelsHandler = async (event, sortOption, limit = 0) => {
         orderClause = "ORDER BY modifiedDate DESC";
         break;
     }
+    // Ties (same modified date, size, designer...) must keep one order, or cards swap
+    // places between refreshes.
+    if (orderClause) orderClause += ', models.id ASC';
 
 const selectCols = MODEL_LIST_COLUMNS;
     let deletedFilter = '';
@@ -6606,6 +6609,9 @@ const getModelsFilteredHandler = async (event, filters) => {
         orderClause = "ORDER BY modifiedDate DESC";
         break;
     }
+    // Ties (same modified date, size, designer...) must keep one order, or cards swap
+    // places between refreshes.
+    if (orderClause) orderClause += ', models.id ASC';
     
 const selectCols = MODEL_LIST_COLUMNS_QUALIFIED;
 
