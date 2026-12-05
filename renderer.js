@@ -1,5 +1,9 @@
 // Add this at the very top of the file
-const DEBUG = true; // Enable debugging temporarily
+const DEBUG = false; // PrintSilo: verbose debug logging off in shipped builds
+// PrintSilo: looking through a model's images must not change which image is its default.
+// Upstream saved the last viewed image as the default after 2 s and on every view switch;
+// the default is set explicitly in Manage Thumbnails instead.
+const AUTO_SAVE_VIEWED_THUMBNAIL = false;
 /** Parse max file size (MB) from Performance settings input; requires integer >= 1. */
 function parseMaxFileSizeMBInput(raw) {
   const n = parseInt(raw, 10);
@@ -3450,6 +3454,14 @@ function isModelNew(model) {
   return v === 1 || v === true || v === '1';
 }
 
+/** PrintSilo: show the "New" pill only for new models added within the last 7 days. */
+const NEW_BADGE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+function isModelRecentlyNew(model) {
+  if (!isModelNew(model)) return false;
+  const added = model && model.dateAdded ? new Date(model.dateAdded).getTime() : NaN;
+  return Number.isFinite(added) && Date.now() - added <= NEW_BADGE_MAX_AGE_MS;
+}
+
 /** Keep the "New" pill in sync with model.isNew (create, update, virtual-grid reuse). */
 function syncModelNewBadge(fileItem, model) {
   if (!fileItem) return;
@@ -3466,7 +3478,7 @@ function syncModelNewBadge(fileItem, model) {
   }
   if (!host) return;
   const existingBadge = host.querySelector(':scope > .new-status');
-  if (isModelNew(model)) {
+  if (isModelRecentlyNew(model)) {
     if (!existingBadge) {
       const newStatusEl = document.createElement('div');
       newStatusEl.className = 'new-status';
@@ -8695,7 +8707,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const cachedModels = container?.currentModels ? [...container.currentModels] : null;
 
       // Before switching views, save current thumbnails in background (do not block — avoids lag in Docker/Server)
-      if (currentGridView === 'detailed' && view !== 'detailed') {
+      if (AUTO_SAVE_VIEWED_THUMBNAIL && currentGridView === 'detailed' && view !== 'detailed') {
         const allWrappers = document.querySelectorAll('.thumbnail-wrapper');
         for (const wrapper of allWrappers) {
           if (wrapper._saveTimeout) {
@@ -8786,7 +8798,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (filePath && thumbs && thumbs.length > currentIdx && currentIdx >= 0) {
         try {
           // Use synchronous-like approach for beforeunload
-          window.electron.setDefaultThumbnail(filePath, currentIdx).catch(e => {
+          if (AUTO_SAVE_VIEWED_THUMBNAIL) window.electron.setDefaultThumbnail(filePath, currentIdx).catch(e => {
             console.error('Error saving thumbnail on unload:', e);
           });
         } catch (e) {
@@ -23348,7 +23360,7 @@ function upgradeGridItemToThumbnailCarousel(thumbnailContainer, model, validThum
     if (navImg) {
       navImg.src = validTs[currentIndex];
       if (wrapper._saveTimeout) clearTimeout(wrapper._saveTimeout);
-      wrapper._saveTimeout = setTimeout(async () => {
+      if (AUTO_SAVE_VIEWED_THUMBNAIL) wrapper._saveTimeout = setTimeout(async () => {
         try {
           const idxToSave = parseInt(wrapper.dataset.currentIndex, 10) || 0;
           const thumbs = JSON.parse(wrapper.dataset.thumbnails);
@@ -23898,7 +23910,7 @@ function createModelItem(model, viewMode = null, thumbPriority = THUMB_PRIORITY_
         }
         
         // Save after 2 seconds of no navigation
-        wrapper._saveTimeout = setTimeout(async () => {
+        if (AUTO_SAVE_VIEWED_THUMBNAIL) wrapper._saveTimeout = setTimeout(async () => {
           try {
             const idxToSave = parseInt(wrapper.dataset.currentIndex) || 0;
             const thumbs = JSON.parse(wrapper.dataset.thumbnails);

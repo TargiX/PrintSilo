@@ -123,7 +123,7 @@ test.describe('Printventory full application E2E', () => {
     await expect(window.locator('#tag-button')).toBeVisible();
     await expect(window.locator('#filament-button')).toBeVisible();
     await expect(window.locator('#printer-button')).toBeVisible();
-    await expect(window.locator('#roulette-button')).toBeVisible();
+    await expect(window.locator('#roulette-button')).toBeAttached();
     await expect(window.locator('#edit-mode-toggle')).toBeAttached();
   });
 

@@ -91,7 +91,7 @@ body {
 /* Tools: a tab row of line pictograms with short labels. */
 .sidebar .icon-buttons-container.sidebar-tools {
   display: grid !important;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 2px;
   width: calc(100% - 24px);
   margin: 0 12px 14px !important;
@@ -2054,4 +2054,14 @@ dialog.modal select,
 dialog.modal textarea {
   background-color: var(--ui-bg) !important;
   border: 1px solid var(--ui-field-edge) !important;
+}
+
+
+/* ---------- Quiet: hide, don't delete ----------
+   Print Roulette stays in the Tools menu; it is a toy, not a sidebar tool.
+   "Rating >=" duplicates Min Rating, and "Size > (bytes)" asks for raw bytes. */
+.sidebar .sidebar-tools #roulette-button,
+.sidebar .filter-stack .form-group:has(> #filter-rating-gte),
+.sidebar .form-group:has(> #filter-size-gt) {
+  display: none !important;
 }

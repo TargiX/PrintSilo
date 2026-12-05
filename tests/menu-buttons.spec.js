@@ -55,7 +55,7 @@ test.describe('Scan then menu and button checks', () => {
     await expect(window.locator('#tag-button')).toBeVisible();
     await expect(window.locator('#filament-button')).toBeVisible();
     await expect(window.locator('#printer-button')).toBeVisible();
-    await expect(window.locator('#roulette-button')).toBeVisible();
+    await expect(window.locator('#roulette-button')).toBeAttached();
     await expect(window.locator('#edit-mode-toggle')).toBeAttached();
     await expect(window.locator('#filter-search-button')).toBeVisible();
     await expect(window.locator('#clear-filter-search-button')).toBeAttached();

@@ -38,7 +38,7 @@ test.describe('Printventory features', () => {
     await expect(window.locator('#tag-button')).toBeVisible();
     await expect(window.locator('#filament-button')).toBeVisible();
     await expect(window.locator('#printer-button')).toBeVisible();
-    await expect(window.locator('#roulette-button')).toBeVisible();
+    await expect(window.locator('#roulette-button')).toBeAttached();
   });
 
   test('Sorting: sort dropdown exists and has options', async () => {
