@@ -91,7 +91,7 @@ body {
 /* Tools: a tab row of line pictograms with short labels. */
 .sidebar .icon-buttons-container.sidebar-tools {
   display: grid !important;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 2px;
   width: calc(100% - 24px);
   margin: 0 12px 14px !important;
