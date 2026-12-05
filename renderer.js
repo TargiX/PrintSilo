@@ -26378,7 +26378,7 @@ function createParentModelGroupItem(groupRecord, viewMode = null) {
     const dateCol = createListViewColumnCell('dateadded', 'date-added-column', groupCols.dateAdded || '—');
     if (groupCols.dateAddedTitle) dateCol.title = groupCols.dateAddedTitle;
     fileInfo.appendChild(dateCol);
-    const directoryCol = createListViewColumnCell('directory', 'directory-info-column', groupCols.directory || '—');
+    const directoryCol = createListViewColumnCell('directory', 'directory-info-column', shortFolderLabel(groupCols.directory) || '—');
     if (groupCols.directoryFull || groupCols.directory) {
       directoryCol.title = groupCols.directoryFull || groupCols.directory;
     }

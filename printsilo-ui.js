@@ -74,10 +74,83 @@
     select.dataset.grouped = '1';
   }
 
+  // Model details read as a few named sections instead of one long mixed list.
+  // Existing nodes are only moved (ids, classes and listeners stay as upstream made them).
+  function organizeModelDetails() {
+    const panel = document.getElementById('model-details');
+    if (!panel || panel.dataset.sections === '1') return;
+    const groupOf = (id) => document.getElementById(id)?.closest('.form-group') || null;
+    const sections = [
+      ['Organize', [groupOf('tag-select'), groupOf('filament-select'), groupOf('model-collections-list')]],
+      ['Source', [groupOf('model-designer'), groupOf('model-parent'), groupOf('model-license'), groupOf('model-source')]],
+      ['File', [groupOf('model-name'), groupOf('path-tree-container')]],
+      ['Notes', [groupOf('model-notes')]],
+      ['Printing', [groupOf('sliced-files-list'), panel.querySelector('.print-history-group')]]
+    ];
+    const anchor = document.getElementById('save-model-button');
+    if (!anchor || anchor.parentElement !== panel) return;
+    sections.forEach(([title, groups]) => {
+      const present = groups.filter((g) => g && g.parentElement === panel);
+      if (!present.length) return;
+      const header = document.createElement('div');
+      header.className = 'ps-details-section';
+      header.textContent = title;
+      // A header for a section whose fields are all mobile extras hides with them on phones.
+      if (present.every((g) => g.classList.contains('mobile-detail-extra'))) header.classList.add('mobile-detail-extra');
+      panel.insertBefore(header, anchor);
+      present.forEach((g) => panel.insertBefore(g, anchor));
+    });
+    panel.dataset.sections = '1';
+  }
+
+  // The empty "Sliced versions" state repeated the right-click hint twice; keep one short line.
+  function quietSlicedEmptyState() {
+    const host = document.getElementById('sliced-files-list');
+    if (!host || host.dataset.quiet === '1') return;
+    host.dataset.quiet = '1';
+    const apply = () => {
+      const muted = host.querySelector(':scope > .feature-muted');
+      if (muted && /Right-click/.test(muted.textContent)) muted.textContent = 'No G-code attached yet.';
+    };
+    new MutationObserver(apply).observe(host, { childList: true });
+    apply();
+  }
+
+  // Group details: the container path was a read-only input cut off mid-path;
+  // show it as a wrapping breadcrumb (the input stays for upstream code).
+  function bundlePathBreadcrumb() {
+    const input = document.getElementById('bundle-details-path');
+    const title = document.getElementById('bundle-details-title');
+    if (!input || !title || input.dataset.crumb === '1') return;
+    input.dataset.crumb = '1';
+    const crumb = document.createElement('div');
+    crumb.className = 'ps-path-crumb';
+    input.insertAdjacentElement('afterend', crumb);
+    const render = () => {
+      const value = String(input.value || '');
+      crumb.textContent = '';
+      crumb.title = value;
+      value.split(/[\\/]+/).filter(Boolean).forEach((part, i) => {
+        if (i) {
+          const sep = document.createElement('span');
+          sep.className = 'ps-path-sep';
+          sep.textContent = ' / ';
+          crumb.appendChild(sep);
+        }
+        crumb.appendChild(document.createTextNode(part));
+      });
+    };
+    new MutationObserver(render).observe(title, { childList: true, characterData: true, subtree: true });
+    render();
+  }
+
   function init() {
     wireLiveSearch();
     tidyLabels();
     groupPrintStatusOptions();
+    organizeModelDetails();
+    quietSlicedEmptyState();
+    bundlePathBreadcrumb();
   }
 
   if (document.readyState === 'loading') {

@@ -2128,3 +2128,298 @@ dialog.modal textarea {
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z'/%3E%3Ccircle cx='7.5' cy='7.5' r='1.2'/%3E%3C/svg%3E");
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z'/%3E%3Ccircle cx='7.5' cy='7.5' r='1.2'/%3E%3C/svg%3E");
 }
+
+/* ---------- Group cards ----------
+   A group reads as a stack of cards (two offset edges behind it), uses the same
+   title and metadata layout as a single model, and drops the tiny chevron: the
+   whole card already opens and closes the group. An open group gets an accent
+   edge, and its models carry the same edge, so the set reads as one thing. */
+.file-grid .file-item-detailed > .thumbnail-wrapper,
+.file-grid .file-item-detailed > .thumbnail-container {
+  margin-bottom: 4px !important;
+}
+.file-grid .parent-model-group.file-item-detailed {
+  box-shadow:
+    0 -14px 0 -10px #3a3842,
+    0 -29px 0 -20px #2e2c35,
+    0 1px 2px rgba(0, 0, 0, 0.25), 0 6px 18px rgba(0, 0, 0, 0.18) !important;
+}
+.file-grid .parent-model-group-detailed .parent-model-group-details {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  padding: 0 8px !important;
+  margin-top: 7px !important;
+  gap: 4px !important;
+  height: auto !important;
+}
+.file-grid .parent-model-group-detailed .parent-model-group-chevron,
+.file-grid.preview-wall .parent-model-group-preview .parent-model-group-chevron {
+  display: none !important;
+}
+.file-grid .parent-model-group-detailed .parent-model-group-title {
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  line-height: 18.2px !important;
+  color: var(--ui-text) !important;
+}
+.file-grid .parent-model-group-detailed .parent-model-group-meta {
+  display: flex !important;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px !important;
+  padding-left: 0 !important;
+  color: var(--ui-text-2) !important;
+}
+.file-grid .parent-model-group-detailed .parent-model-group-title-row {
+  padding-left: 0 !important;
+  margin-left: 0 !important;
+}
+.file-grid .parent-model-group-detailed .parent-model-group-meta::before {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 14px;
+  background-color: var(--ui-text-3);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 3 7.5l9 4.5 9-4.5z'/%3E%3Cpath d='m3 12 9 4.5 9-4.5'/%3E%3Cpath d='m3 16.5 9 4.5 9-4.5'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 3 7.5l9 4.5 9-4.5z'/%3E%3Cpath d='m3 12 9 4.5 9-4.5'/%3E%3Cpath d='m3 16.5 9 4.5 9-4.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+/* Open group and its models: one accent edge instead of a glowing cyan frame + "GROUPED". */
+.file-grid .parent-model-group.file-item-detailed[data-expanded="1"] {
+  border-color: color-mix(in srgb, var(--ui-accent) 55%, transparent) !important;
+}
+.file-item.file-item-detailed.parent-model-group-child::before,
+.file-item.file-item-preview.parent-model-group-child::before {
+  inset: 0 !important;
+  border: none !important;
+  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--ui-accent) 70%, transparent) !important;
+}
+.file-item.parent-model-group-child .thumbnail-container::after,
+.file-item.parent-model-group-child .thumbnail-wrapper::after {
+  content: none !important;
+}
+
+/* ---------- Model details panel ----------
+   Named sections, one control row layout (field grows, icon buttons fixed),
+   the path as one wrapping breadcrumb instead of an indented tree with a
+   horizontal scrollbar, and the panel's leftover emoji replaced by a line icon. */
+.model-details .ps-details-section {
+  margin: 22px 0 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ui-line, rgba(255, 255, 255, 0.07));
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ui-text-3);
+}
+.model-details .designer-input-container,
+.model-details .tags-input-container,
+.model-details .print-lifecycle-controls {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px !important;
+}
+.model-details .designer-input-container > select,
+.model-details .tags-input-container > select,
+.model-details .print-lifecycle-controls > select {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  width: auto !important;
+}
+.model-details .designer-input-container > .icon-button,
+.model-details .tags-input-container > .icon-button,
+.model-details .print-lifecycle-controls > .icon-button {
+  flex: none !important;
+  width: 34px !important;
+  min-width: 34px !important;
+  height: 34px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+/* Flatten is a rare group-wide action: a quiet text link on its own line. */
+.model-details #flatten-parent-button {
+  flex: 0 0 100% !important;
+  width: auto !important;
+  height: auto !important;
+  min-width: 0 !important;
+  padding: 2px 0 0 !important;
+  background: none !important;
+  border: none !important;
+  text-align: left;
+  font-size: 0 !important;
+  color: var(--ui-text-3) !important;
+}
+.model-details #flatten-parent-button:hover {
+  color: var(--ui-text) !important;
+}
+.model-details #flatten-parent-button::before {
+  content: "Flatten group (clear parent on all its models)";
+  font-size: 12px;
+}
+
+/* Path: one wrapping breadcrumb, each folder still clickable. */
+.model-details .path-tree-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.model-details .path-tree-container {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-height: none !important;
+  overflow: visible !important;
+  padding: 0 !important;
+  background: none !important;
+  border: none !important;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ui-text-2);
+  word-break: break-word;
+}
+.model-details .path-tree-item {
+  display: inline !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+.model-details .path-tree-item .path-tree-icon {
+  display: none !important;
+}
+.model-details .path-tree-item + .path-tree-item::before {
+  content: " / ";
+  color: var(--ui-text-3);
+}
+.model-details .path-tree-item:has(.path-tree-file) {
+  display: none !important;
+}
+.model-details .path-tree-folder {
+  cursor: pointer;
+}
+.model-details .path-tree-folder:hover {
+  color: var(--ui-text);
+  text-decoration: underline;
+}
+
+/* Sliced versions: the long hint above the list repeated the empty-state line. */
+.model-details .sliced-gcode-hint {
+  display: none !important;
+}
+.model-details #sliced-files-list {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.model-details #sliced-files-list > .feature-muted {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ui-text-3);
+}
+.model-details #sliced-files-list > .sliced-send-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: none !important;
+  background: var(--ui-raised) !important;
+  color: var(--ui-text) !important;
+  font-size: 12.5px;
+  opacity: 1 !important;
+  cursor: pointer;
+}
+.model-details #sliced-files-list > .sliced-send-btn:hover {
+  background: var(--ui-hover) !important;
+}
+
+/* Notes: line pencil instead of the emoji. */
+#open-notes-modal-button {
+  font-size: 0 !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+}
+#open-notes-modal-button::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  background-color: var(--ui-text-2);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z'/%3E%3Cpath d='m13.5 6.5 4 4'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z'/%3E%3Cpath d='m13.5 6.5 4 4'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.model-details #flatten-parent-button {
+  display: block !important;
+}
+.model-details .ps-details-section + .form-group:has(#model-notes) > label {
+  display: none !important;
+}
+.model-details .print-history-hint:empty {
+  display: none !important;
+}
+.model-details .print-history-label-row label {
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  color: var(--ui-text-3) !important;
+}
+#model-details .notes-input-container,
+.model-details .notes-input-container {
+  background: none !important;
+  align-items: flex-start;
+  gap: 6px;
+}
+.model-details #model-notes-preview {
+  flex: 1 1 auto;
+  min-width: 0;
+  background: var(--ui-field) !important;
+  border: 1px solid var(--ui-field-edge) !important;
+  border-radius: 10px !important;
+  font-size: 13px !important;
+  line-height: 1.5;
+  color: var(--ui-text-2) !important;
+}
+.model-details #sliced-files-list > .sliced-send-btn {
+  flex: none;
+}
+
+/* Group details: path as a wrapping breadcrumb, stats on one quiet line. */
+#bundle-details-path {
+  display: none !important;
+}
+.bundle-details-path-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.bundle-details .ps-path-crumb {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ui-text-2);
+  word-break: break-word;
+}
+.bundle-details .ps-path-sep {
+  color: var(--ui-text-3);
+}
+.bundle-details-subtitle {
+  font-size: 12.5px !important;
+  color: var(--ui-text-3) !important;
+}
+.bundle-details-stats {
+  display: flex !important;
+  flex-wrap: wrap;
+  gap: 4px 14px !important;
+  font-size: 12.5px !important;
+  color: var(--ui-text-3) !important;
+}
+.bundle-details-stats strong {
+  color: var(--ui-text) !important;
+  font-weight: 600;
+}
+.bundle-contents-list-item {
+  font-size: 13px !important;
+  padding: 6px 12px !important;
+  color: var(--ui-text-2) !important;
+}
+.bundle-contents-list-item:hover {
+  color: var(--ui-text) !important;
+}
