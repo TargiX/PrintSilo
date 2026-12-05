@@ -1900,3 +1900,93 @@ body.mobile-ui .mobile-more-actions button:first-child {
   width: calc(100% - var(--sidebar-width, 350px) - var(--folder-rail-width, 0px)) !important;
   max-width: none !important;
 }
+
+/* ---------- Upstream 3.0.3 additions ---------- */
+/* Logo wrap (maintenance badge anchor) stays a small inline mark in the brand row. */
+.sidebar .sidebar-brand #logo-wrap {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  display: block !important;
+  margin: 0 !important;
+}
+.sidebar #maintenance-badge {
+  top: -5px;
+  right: -7px;
+  min-width: 14px;
+  height: 14px;
+  line-height: 14px;
+  font-size: 9px;
+  background: #f87171;
+  box-shadow: 0 0 0 2px var(--ui-bg);
+}
+.sidebar #maintenance-banner:not([hidden]) {
+  flex: 0 0 100% !important;
+  background: color-mix(in srgb, #f87171 12%, var(--ui-surface)) !important;
+  border: none !important;
+  color: var(--ui-text) !important;
+  margin: 0 0 12px !important;
+}
+/* Six tool tabs: tighter label so "Collections" fits. */
+.sidebar .sidebar-tools .icon-button span {
+  font-size: 10.5px;
+  letter-spacing: -0.01em;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar .icon-buttons-container.sidebar-tools {
+  gap: 0 !important;
+}
+.sidebar .sidebar-tools .icon-button {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+/* Saved searches under the search field: quiet section row, chips like filter pills. */
+.sidebar .saved-searches-under-search {
+  border-top: none !important;
+  margin-top: 10px !important;
+  padding-top: 0 !important;
+}
+.sidebar .saved-searches-under-search-label {
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  color: var(--ui-text-3) !important;
+  white-space: nowrap;
+}
+.sidebar .saved-search-link-btn {
+  width: auto !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 2px 6px !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 6px !important;
+  color: var(--ui-text-2) !important;
+  text-decoration: none !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+}
+.sidebar .saved-search-link-btn:hover {
+  background: var(--ui-surface) !important;
+  color: var(--ui-text) !important;
+}
+.sidebar .saved-searches-chip-list .feature-muted {
+  color: var(--ui-text-3) !important;
+  font-size: 12px;
+}
+.sidebar .saved-search-item {
+  border: none !important;
+  background: var(--ui-surface) !important;
+  color: var(--ui-text) !important;
+  border-radius: 6px !important;
+  height: 26px;
+  padding: 0 10px !important;
+}
+.sidebar .saved-search-item:hover {
+  background: var(--ui-raised) !important;
+}
