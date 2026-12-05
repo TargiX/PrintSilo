@@ -1,7 +1,8 @@
 {
-  "name": "printventory",
+  "name": "printsilo",
+  "productName": "PrintSilo",
   "version": "3.0.3",
-  "description": "Printventory",
+  "description": "PrintSilo: a 3D print model library (fork of Printventory)",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -75,12 +76,12 @@
     "test:dedup-stress": "node tests/dedup-stress-test.js",
     "test:dedup-delete-load": "node tests/dedup-delete-load-test.js"
   },
-  "author": "TechJeeper Designs",
+  "author": "Ilya Moskovkin (based on Printventory by TechJeeper Designs)",
   "license": "MIT",
   "build": {
     "nativeRebuilder": "legacy",
-    "appId": "com.printventory.app",
-    "copyright": "Copyright © 2026 Printventory",
+    "appId": "app.printsilo.desktop",
+    "copyright": "Copyright © 2026 Ilya Moskovkin. Based on Printventory © 2026 TechJeeper Designs (MIT).",
     "afterPack": "scripts/after-pack-linux-sandbox.js",
     "mac": {
       "category": "public.app-category.utilities",
@@ -156,7 +157,7 @@
       "include": "installer.nsh",
       "differentialPackage": true,
       "displayLanguageSelector": true,
-      "artifactName": "Printventory-Setup-${version}.${ext}",
+      "artifactName": "PrintSilo-Setup-${version}.${ext}",
       "deleteAppDataOnUninstall": false
     },
     "appx": {
@@ -172,7 +173,7 @@
         "en-US"
       ],
       "showNameOnTiles": true,
-      "artifactName": "Printventory-${version}.${ext}"
+      "artifactName": "PrintSilo-${version}.${ext}"
     },
     "files": [
       "main.js",

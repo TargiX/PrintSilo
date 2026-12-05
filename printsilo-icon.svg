@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a3843"/>
+      <stop offset="1" stop-color="#1e1d24"/>
+    </linearGradient>
+    <linearGradient id="silo" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#c9c6d3"/>
+      <stop offset="0.42" stop-color="#f5f3f9"/>
+      <stop offset="1" stop-color="#aeabba"/>
+    </linearGradient>
+    <clipPath id="body">
+      <path d="M392 330 A120 120 0 0 1 632 330 L632 790 Q632 800 622 800 L402 800 Q392 800 392 790 Z"/>
+    </clipPath>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+  <rect x="100.5" y="100.5" width="823" height="823" rx="185.5" fill="none" stroke="rgba(255,255,255,0.07)"/>
+  <g transform="translate(-25,0)">
+  <!-- ladder -->
+  <g stroke="#8c899a" stroke-width="6" stroke-linecap="round" opacity="0.9">
+    <line x1="654" y1="400" x2="654" y2="800"/>
+    <line x1="682" y1="400" x2="682" y2="800"/>
+    <line x1="654" y1="440" x2="682" y2="440"/><line x1="654" y1="490" x2="682" y2="490"/>
+    <line x1="654" y1="540" x2="682" y2="540"/><line x1="654" y1="590" x2="682" y2="590"/>
+    <line x1="654" y1="640" x2="682" y2="640"/><line x1="654" y1="690" x2="682" y2="690"/>
+    <line x1="654" y1="740" x2="682" y2="740"/>
+  </g>
+  <g clip-path="url(#body)" fill="url(#silo)">
+    <rect x="380" y="200" width="264" height="240"/>
+      <rect x="380" y="452" width="264" height="22"/>
+      <rect x="380" y="483" width="264" height="22" fill="#8ab4ff"/>
+      <rect x="380" y="514" width="264" height="22"/>
+      <rect x="380" y="545" width="264" height="22"/>
+      <rect x="380" y="576" width="264" height="22"/>
+      <rect x="380" y="607" width="264" height="22"/>
+      <rect x="380" y="638" width="264" height="22"/>
+      <rect x="380" y="669" width="264" height="22"/>
+      <rect x="380" y="700" width="264" height="22"/>
+      <rect x="380" y="731" width="264" height="22"/>
+      <rect x="380" y="762" width="264" height="22"/>
+        </g>
+  </g>
+</svg>

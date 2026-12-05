@@ -1,4 +1,32 @@
 const { app, BrowserWindow, ipcMain, screen, dialog, Menu, shell, contextBridge } = require('electron');
+
+// PrintSilo is a fork of Printventory (MIT, TechJeeper Designs).
+const PRINTSILO_FORK = true;
+
+// PrintSilo keeps its own data folder so it can run next to Printventory without
+// sharing a database. The first packaged launch copies an existing Printventory
+// library (database, caches, settings); the original folder is never modified.
+(function seedPrintSiloUserData() {
+  try {
+    if (!app.isPackaged) return;
+    const fsSync = require('fs');
+    const pathMod = require('path');
+    const target = app.getPath('userData');
+    const legacy = pathMod.join(app.getPath('appData'), 'printventory');
+    if (pathMod.resolve(target) === pathMod.resolve(legacy)) return;
+    if (fsSync.existsSync(pathMod.join(target, 'data', 'printventory.db'))) return;
+    if (!fsSync.existsSync(pathMod.join(legacy, 'data', 'printventory.db'))) return;
+    fsSync.cpSync(legacy, target, {
+      recursive: true,
+      force: false,
+      errorOnExist: false,
+      filter: (src) => !/^(Singleton(Lock|Socket|Cookie)|DevToolsActivePort)$/.test(pathMod.basename(src))
+    });
+    console.log('[PrintSilo] Copied Printventory library from', legacy);
+  } catch (error) {
+    console.error('[PrintSilo] Could not copy Printventory library:', error);
+  }
+})();
 const fs = require('fs');
 const path = require('path');
 const supportLogs = require('./support-logs').createCapture();
@@ -288,6 +316,8 @@ const analytics = {
   },
 
   async sendHit({ path, title, event = false } = {}) {
+    // PrintSilo: never report usage to the original project's GoatCounter.
+    if (PRINTSILO_FORK) return false;
     try {
       if (!this.isUsageEnabled()) {
         console.log('Usage tracking disabled, skipping analytics');
@@ -310,7 +340,7 @@ const analytics = {
       return new Promise((resolve) => {
         const req = https.get(url.toString(), {
           headers: {
-            'User-Agent': `Printventory/${typeof version !== 'undefined' ? version : 'unknown'} (${process.platform})`
+            'User-Agent': `PrintSilo/${typeof version !== 'undefined' ? version : 'unknown'} (${process.platform})`
           }
         }, (res) => {
           res.on('data', () => {});
@@ -1172,7 +1202,7 @@ ${bridgeCode}
           console.warn('[TLS] Port 80 listener:', err.message);
         });
       } else {
-        console.log(`Printventory server mode started`);
+        console.log(`PrintSilo server mode started`);
         console.log(`Server running at ${scheme}://${HOST}:${PORT}`);
         console.log(`Access from remote browsers: ${scheme}://<your-ip>:${PORT}`);
         if (useTls) {
@@ -4333,25 +4363,13 @@ async function createWindow() {
         },
         { type: 'separator' },
         {
-          label: 'Discord',
+          label: 'PrintSilo on GitHub',
           click: async () => {
-            await shell.openExternal('https://discord.gg/JXcZHT77ua');
+            await shell.openExternal('https://github.com/TargiX/PrintSilo');
           }
         },
         {
-          label: 'Patreon',
-          click: async () => {
-            await shell.openExternal('https://patreon.com/Printventory');
-          }
-        },
-        {
-          label: 'Support Printventory',
-          click: async () => {
-            await shell.openExternal('https://printventory.com/support.html');
-          }
-        },
-        {
-          label: 'GitHub',
+          label: 'Based on Printventory by TechJeeper',
           click: async () => {
             await shell.openExternal('https://github.com/TechJeeper/Printventory');
           }
@@ -4372,7 +4390,7 @@ async function createWindow() {
         {
           label: 'Server Mode Info',
           click: async () => {
-            await shell.openExternal('https://github.com/TechJeeper/Printventory?tab=readme-ov-file#server-mode');
+            await shell.openExternal('https://github.com/TargiX/PrintSilo?tab=readme-ov-file#server-mode');
           }
         },
         {
@@ -4669,25 +4687,13 @@ function createApplicationMenu() {
         },
         { type: 'separator' },
         {
-          label: 'Discord',
+          label: 'PrintSilo on GitHub',
           click: async () => {
-            await shell.openExternal('https://discord.gg/JXcZHT77ua');
+            await shell.openExternal('https://github.com/TargiX/PrintSilo');
           }
         },
         {
-          label: 'Patreon',
-          click: async () => {
-            await shell.openExternal('https://patreon.com/Printventory');
-          }
-        },
-        {
-          label: 'Support Printventory',
-          click: async () => {
-            await shell.openExternal('https://printventory.com/support.html');
-          }
-        },
-        {
-          label: 'GitHub',
+          label: 'Based on Printventory by TechJeeper',
           click: async () => {
             await shell.openExternal('https://github.com/TechJeeper/Printventory');
           }
@@ -4708,7 +4714,7 @@ function createApplicationMenu() {
         {
           label: 'Server Mode Info',
           click: async () => {
-            await shell.openExternal('https://github.com/TechJeeper/Printventory?tab=readme-ov-file#server-mode');
+            await shell.openExternal('https://github.com/TargiX/PrintSilo?tab=readme-ov-file#server-mode');
           }
         },
         {
@@ -10023,7 +10029,7 @@ ipcMain.handle('show-context-menu', async (event, fileIdentifier) => {
                   `In Docker/Server mode, slicer paths must be:\n` +
                   `- Linux executable paths (e.g., /usr/bin/slicer)\n` +
                   `- Paths accessible from within the container\n\n` +
-                  `If you need to use a Windows slicer, you must run Printventory in normal mode (not Docker/Server mode).`;
+                  `If you need to use a Windows slicer, you must run PrintSilo in normal mode (not Docker/Server mode).`;
                 
                 if (win && !win.isDestroyed()) {
                   dialog.showMessageBox(win, {
@@ -12094,7 +12100,7 @@ function runSlicerWithModelPaths(slicer, modelPaths) {
   if (inDocker && (/^[A-Za-z]:[\\/]/.test(slicer.path) || /^\\\\/.test(slicer.path))) {
     return Promise.reject(new Error(
       `The slicer path "${slicer.path}" is a Windows path, but the application is running in a Docker container (Linux). ` +
-      'Use a Linux slicer path or run Printventory in normal mode.'
+      'Use a Linux slicer path or run PrintSilo in normal mode.'
     ));
   }
 
@@ -14025,6 +14031,10 @@ ipcMain.handle('delete-thumbnail', async (event, filePath, index) => {
 
 // Update the checkForUpdates function to track user's response
 async function checkForUpdates(isBeta = false) {
+  if (PRINTSILO_FORK) {
+    // PrintSilo ships its own builds; report the running version so no dialog appears.
+    return version;
+  }
   try {
     // First check if we've already shown update dialog this session
     const versionCheckPerformed = cachedPrepare('SELECT value FROM settings WHERE key = ?').get('versionCheckPerformedOnStartup');
@@ -15383,7 +15393,7 @@ async function trackAppUsage() {
 
     await analytics.sendHit({
       path: `/app/open?v=${version}&os=${osPlatform}`,
-      title: `Printventory ${version} (${osPlatform}, ${modelCount} models)`
+      title: `PrintSilo ${version} (${osPlatform}, ${modelCount} models)`
     });
   } catch (error) {
     console.error('Error tracking app usage:', error);

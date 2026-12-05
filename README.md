@@ -1,10 +1,18 @@
-# Printventory
+# PrintSilo
 
-**Version 2.2.9**
+<img src="logo.png" alt="PrintSilo" width="128">
 
-Printventory is an Electron-based desktop application for managing your 3D printing model collection. It helps you organize, catalog, and manage STL and 3MF files with powerful features including automatic scanning, thumbnail generation, tagging, and duplicate detection.
+PrintSilo is a desktop library for your 3D printing models: scan folders of STL and 3MF files, browse them with thumbnails, tag and filter them, find duplicates, and keep a print history.
 
-![Printventory Logo](logo.png)
+It is a fork of [Printventory](https://github.com/TechJeeper/Printventory) by TechJeeper Designs, with a calmer, more focused interface: graphite surfaces, no decorative borders, a single accent for selection and active filters, a compact sidebar led by search, and a List view that reads as one table. PrintSilo tracks upstream Printventory releases, so its features (collections, print queue, filament, MCP server, Server/Docker mode and more) stay current.
+
+PrintSilo does not send usage data and does not check printventory.com for updates. On first launch it copies an existing Printventory library into its own data folder and leaves the original untouched, so both apps can be installed side by side.
+
+### Credits
+
+PrintSilo is built on Printventory, created by TechJeeper Designs and released under the MIT License. All upstream features and most of this documentation come from that project. Thank you to the Printventory project and its community.
+
+The sections below are the upstream Printventory documentation. Where it says "Printventory", the same applies to PrintSilo.
 
 ## Features
 

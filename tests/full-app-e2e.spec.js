@@ -769,7 +769,7 @@ test.describe('Printventory full application E2E', () => {
     await closeDialog(window, 'system-report-dialog', 'button:has-text("Close")');
 
     await openDialog(window, 'guide-dialog');
-    await expect(window.locator('#guide-dialog h2')).toContainText('Printventory Guide');
+    await expect(window.locator('#guide-dialog h2')).toContainText('PrintSilo Guide');
     await closeDialog(window, 'guide-dialog', 'button:has-text("Close")');
   });
 

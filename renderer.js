@@ -1489,6 +1489,16 @@ function migrateRefinedThemeDefaults() {
   return refinedThemeMigrationPromise;
 }
 
+// PrintSilo: cards and list rows name only the containing folder; the full path
+// stays in the tooltip and a click still filters by that folder. A long path on
+// one line never fits and was always cut off.
+function shortFolderLabel(dirLabel) {
+  const text = String(dirLabel || '');
+  if (!text) return text;
+  const parts = text.split(/::|[\\/]/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : text;
+}
+
 // Detailed cards share the leftover width instead of leaving centred gutters.
 function detailedStretchedItemWidth(availableWidth, columns, gap) {
   const cols = Math.max(1, columns | 0);
@@ -7440,7 +7450,7 @@ async function initializeAboutDialog() {
     if (licenseLink && typeof window.electron?.openExternal === 'function') {
       licenseLink.addEventListener('click', async (e) => {
         e.preventDefault();
-        await window.electron.openExternal('https://github.com/TechJeeper/Printventory/blob/main/LICENSE.txt');
+        await window.electron.openExternal('https://github.com/TargiX/PrintSilo/blob/main/LICENSE.txt');
       });
     }
   } catch (e) {
@@ -8152,14 +8162,14 @@ async function submitSendLogsDialog(event) {
     });
     if (result && result.sent) {
       if (dialog && dialog.open) dialog.close();
-      alert('Printventory logs were sent to the support team on Discord.');
+      alert('PrintSilo logs were sent to the support team on Discord.');
       return;
     }
     const detail = result && result.error ? result.error : 'Unknown error';
-    setSendLogsStatus(`Could not send Printventory logs. ${detail}`, true);
+    setSendLogsStatus(`Could not send PrintSilo logs. ${detail}`, true);
   } catch (error) {
     console.error('Send Logs failed:', error);
-    setSendLogsStatus(`Could not send Printventory logs. ${error && error.message ? error.message : error}`, true);
+    setSendLogsStatus(`Could not send PrintSilo logs. ${error && error.message ? error.message : error}`, true);
   } finally {
     if (submit) {
       submit.disabled = false;
@@ -8422,16 +8432,10 @@ async function createServerMenuBar() {
       }
     }},
     { label: '---', action: null },
-    { label: 'Discord', action: () => {
-      window.electron.openExternal('https://discord.gg/JXcZHT77ua');
+    { label: 'PrintSilo on GitHub', action: () => {
+      window.electron.openExternal('https://github.com/TargiX/PrintSilo');
     }},
-    { label: 'Patreon', action: () => {
-      window.electron.openExternal('https://patreon.com/Printventory');
-    }},
-    { label: 'Support Printventory', action: () => {
-      window.electron.openExternal('https://printventory.com/support.html');
-    }},
-    { label: 'GitHub', action: () => {
+    { label: 'Based on Printventory by TechJeeper', action: () => {
       window.electron.openExternal('https://github.com/TechJeeper/Printventory');
     }},
     { label: '---', action: null },
@@ -8446,7 +8450,7 @@ async function createServerMenuBar() {
       }
     }},
     { label: 'Server Mode Info', action: () => {
-      window.electron.openExternal('https://github.com/TechJeeper/Printventory?tab=readme-ov-file#server-mode');
+      window.electron.openExternal('https://github.com/TargiX/PrintSilo?tab=readme-ov-file#server-mode');
     }},
     { label: 'Send Logs', action: () => { sendServerModeSupportLogs(); } }
   ]);
@@ -10187,7 +10191,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Website link handler
   document.getElementById('website-link')?.addEventListener('click', async (e) => {
     e.preventDefault();
-    await window.electron.openExternal('https://printventory.com');
+    await window.electron.openExternal('https://github.com/TargiX/PrintSilo');
+  });
+  document.getElementById('upstream-link')?.addEventListener('click', async (e) => {
+    e.preventDefault();
+    await window.electron.openExternal('https://github.com/TechJeeper/Printventory');
   });
 
   // Initialize new designer dialog handlers
@@ -12013,7 +12021,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Update the About dialog content in index.html
   const tosContent = `
   <h4>MIT License</h4>
-  <p class="tos-copyright">Copyright (c) 2026 Printventory</p>
+  <p class="tos-copyright">Copyright (c) 2026 Printventory (TechJeeper Designs)<br>Copyright (c) 2026 Ilya Moskovkin (PrintSilo)</p>
   <p>
     Permission is hereby granted, free of charge, to any person obtaining a copy
     of this software and associated documentation files (the "Software"), to deal
@@ -13424,7 +13432,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       } else if (check?.checked) {
         statusEl.textContent = 'Status: Enabled. Click Save to start the listener.';
       } else {
-        statusEl.textContent = 'Status: Disabled. Enable and Save to start the listener while Printventory is running.';
+        statusEl.textContent = 'Status: Disabled. Enable and Save to start the listener while PrintSilo is running.';
       }
     }
     const extra = document.getElementById('mcp-server-extra-urls');
@@ -21390,7 +21398,7 @@ async function confirmHtmlContextDestructiveAction(item, menuData) {
   const title = isDelete ? 'Confirm Delete' : 'Confirm Remove';
   const message = isDelete
     ? `Are you sure you want to DELETE ${count} file${count !== 1 ? 's' : ''} from disk?\nThis will permanently delete the files and cannot be undone!\n\nFiles:\n${fileList}${extra}`
-    : `Are you sure you want to remove ${count} file${count !== 1 ? 's' : ''} from the library?\nFiles will remain on disk but will be removed from Printventory.\n\nFiles:\n${fileList}${extra}`;
+    : `Are you sure you want to remove ${count} file${count !== 1 ? 's' : ''} from the library?\nFiles will remain on disk but will be removed from PrintSilo.\n\nFiles:\n${fileList}${extra}`;
   const result = await window.electron.showMessage(title, message, ['Yes', 'No']);
   return result === 'Yes';
 }
@@ -24311,7 +24319,7 @@ function createModelItem(model, viewMode = null, thumbPriority = THUMB_PRIORITY_
 
     const directoryText = document.createElement('span');
     directoryText.className = 'directory-info';
-    directoryText.textContent = parentDir || '—';
+    directoryText.textContent = shortFolderLabel(parentDir) || '—';
     directoryText.style.fontSize = '12px';
     directoryText.style.color = parentDir ? '#4a9eff' : '#666';
     directoryText.style.overflow = 'hidden';
@@ -24762,7 +24770,7 @@ function createModelItem(model, viewMode = null, thumbPriority = THUMB_PRIORITY_
         dirIcon.textContent = '📁';
         const dirValue = document.createElement('span');
         dirValue.className = 'metadata-value directory-link';
-        dirValue.textContent = parentDir;
+        dirValue.textContent = shortFolderLabel(parentDir);
         dirValue.title = parentDirFullPath || parentDir;
         directoryPart.appendChild(dirIcon);
         directoryPart.appendChild(dirValue);

@@ -395,7 +395,7 @@ test.describe('Scan then menu and button checks', () => {
   test('Help > Guide (static): dialog and Close button', async () => {
     await openDialog('guide-dialog');
     await expect(window.locator('#guide-dialog')).toBeVisible();
-    await expect(window.locator('#guide-dialog h2')).toContainText('Printventory Guide');
+    await expect(window.locator('#guide-dialog h2')).toContainText('PrintSilo Guide');
     await closeDialog('guide-dialog', 'button:has-text("Close")');
   });
 

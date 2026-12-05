@@ -1990,3 +1990,13 @@ body.mobile-ui .mobile-more-actions button:first-child {
 .sidebar .saved-search-item:hover {
   background: var(--ui-raised) !important;
 }
+
+/* PrintSilo: usage reporting is off, so its About card stays hidden. */
+.about-section[hidden] {
+  display: none !important;
+}
+/* The silo mark is tall and narrow; give it room in the brand row. */
+.sidebar #logo {
+  width: 34px !important;
+  max-width: 34px !important;
+}
