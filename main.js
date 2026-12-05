@@ -749,6 +749,41 @@ function registerPuterAiProxyRoute(expressApp) {
   });
 }
 
+// PrintSilo: browser origins allowed to use the local HTTP/WebSocket API.
+function isAllowedBrowserOrigin(origin, host) {
+  if (!origin) return true;
+  if (/^(chrome|moz|safari-web)-extension:\/\//i.test(origin)) return true;
+  try {
+    const u = new URL(origin);
+    if (host && u.host.toLowerCase() === String(host).toLowerCase()) return true;
+    // The desktop window runs on a random loopback port and loads UNC files from the
+    // loopback API port; loopback-to-loopback is local, not a website.
+    const loopback = (h) => /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(String(h || ''));
+    return loopback(u.host) && loopback(host);
+  } catch (_) {
+    return false;
+  }
+}
+
+// PrintSilo: /api/file serves files from library folders only, not any path on disk.
+function isPathInsideLibrary(filePath) {
+  try {
+    const target = String(filePath || '').split('::')[0];
+    if (!target || !db) return false;
+    const exact = cachedPrepare('SELECT 1 FROM models WHERE filePath = ? OR filePath LIKE ? LIMIT 1')
+      .get(target, target + '::%');
+    if (exact) return true;
+    const dir = path.dirname(target);
+    if (!dir || dir === target || dir.length < 3) return false;
+    const sep = dir.includes('\\') && !dir.includes('/') ? '\\' : '/';
+    const prefix = dir.endsWith(sep) ? dir : dir + sep;
+    return !!cachedPrepare('SELECT 1 FROM models WHERE substr(filePath, 1, ?) = ? LIMIT 1')
+      .get(prefix.length, prefix);
+  } catch (_) {
+    return false;
+  }
+}
+
 // HTTP Server Function
 function startHttpServer(port = 5000, localhostOnly = false, options = {}) {
   const expressApp = express();
@@ -756,9 +791,18 @@ function startHttpServer(port = 5000, localhostOnly = false, options = {}) {
   const HOST = localhostOnly ? '127.0.0.1' : '0.0.0.0';
   const forcePlainHttp = !!(options && options.forcePlainHttp);
 
-  // Enable CORS for remote access
+  // PrintSilo: only the app's own page and browser extensions may call the API from a
+  // browser. Requests without an Origin (MCP clients, curl, the extension's service
+  // worker on some Chrome versions) are unaffected. Upstream allowed every website ("*"),
+  // so any open web page could drive the local API.
   expressApp.use((req, res, next) => {
-    res.header('Access-Control-Allow-Origin', '*');
+    const origin = req.headers.origin;
+    if (origin && !isAllowedBrowserOrigin(origin, req.headers.host)) {
+      res.status(403).send('Origin not allowed');
+      return;
+    }
+    if (origin) res.header('Vary', 'Origin');
+    res.header('Access-Control-Allow-Origin', origin || '*');
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
     res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, MCP-Protocol-Version, Mcp-Session-Id, Last-Event-ID');
     res.header('Access-Control-Expose-Headers', 'Mcp-Session-Id, MCP-Protocol-Version');
@@ -925,6 +969,11 @@ ${bridgeCode}
         }
       }
       
+      if (!isPathInsideLibrary(filePath)) {
+        res.status(403).send('File is not in the library');
+        return;
+      }
+
       // Check if file exists
       if (!fs.existsSync(filePath)) {
         res.status(404).send('File not found');
@@ -1237,7 +1286,12 @@ ${bridgeCode}
   });
 
   // Create WebSocket server for IPC bridge
-  wss = new WebSocket.Server({ server: httpServer });
+  wss = new WebSocket.Server({
+    server: httpServer,
+    // PrintSilo: the IPC bridge exposes every handler (settings, file operations);
+    // refuse connections from other websites.
+    verifyClient: (info) => isAllowedBrowserOrigin(info.origin, info.req.headers.host)
+  });
   const pendingRequests = new Map();
   wsClients = new Set(); // Track all connected clients
 
