@@ -15449,6 +15449,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const GOATCOUNTER_SCRIPT_ID = 'goatcounter-script';
 
   function toggleAnalytics(enable) {
+    // PrintSilo never loads the original project's GoatCounter script.
+    enable = false;
     console.log('Toggling analytics:', enable);
 
     const existing = document.getElementById(GOATCOUNTER_SCRIPT_ID);

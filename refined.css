@@ -1,17 +1,17 @@
 /* Refined graphite layer. Loaded last: ash surfaces with a faint aubergine cast, no decorative
    borders, one accent reserved for selection, focus and the primary action. */
 :root {
-  --ui-bg: #25242c;
-  --ui-surface: #2e2c36;
-  --ui-raised: #383641;
-  --ui-hover: #42404c;
-  --ui-line: rgba(255, 255, 255, 0.07);
+  --ui-bg: #1c1b21;
+  --ui-surface: #2c2a33;
+  --ui-raised: #38363f;
+  --ui-hover: #43414b;
+  --ui-line: rgba(255, 255, 255, 0.08);
   --ui-text: #eeecf2;
   --ui-text-2: #b5b2c0;
   --ui-text-3: #8c899a;
   --ui-accent: #8ab4ff;
   --ui-radius: 10px;
-  --ui-thumb: #312f39;
+  --ui-thumb: #26252c;
 
   --bg: var(--ui-bg);
   --surface: var(--ui-surface);
@@ -327,7 +327,7 @@ input[type="checkbox"] {
   justify-content: flex-start !important;
 }
 .thumbnail-menu-button {
-  background: rgba(31, 29, 37, 0.72) !important;
+  background: rgba(28, 27, 33, 0.86) !important;
   border: none !important;
   color: var(--ui-text) !important;
   box-shadow: none !important;
@@ -435,11 +435,11 @@ input[type="checkbox"] {
 }
 .print-status,
 .file-grid .print-status {
-  background: rgba(31, 29, 37, 0.72) !important;
+  background: rgba(28, 27, 33, 0.86) !important;
   color: var(--ui-text) !important;
   border: none !important;
   box-shadow: none !important;
-  backdrop-filter: blur(6px);
+  
   font-size: 11px;
   font-weight: 500;
   border-radius: 6px;
@@ -461,11 +461,11 @@ input[type="checkbox"] {
 .print-status-mixed::before { background: #fb923c; }
 
 .new-status {
-  background: rgba(31, 29, 37, 0.72) !important;
+  background: rgba(28, 27, 33, 0.86) !important;
   color: var(--ui-text) !important;
   border: none !important;
   box-shadow: none !important;
-  backdrop-filter: blur(6px);
+  
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -475,11 +475,11 @@ input[type="checkbox"] {
 
 .thumbnail-count-badge,
 .parent-model-group-corner-badge {
-  background: rgba(31, 29, 37, 0.72) !important;
+  background: rgba(28, 27, 33, 0.86) !important;
   border: none !important;
   box-shadow: none !important;
   color: var(--ui-text) !important;
-  backdrop-filter: blur(6px);
+  
 }
 
 /* ---------- Scrollbars ---------- */
@@ -1070,11 +1070,11 @@ dialog.modal button#printer-auto-detect-btn:hover {
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background-color: rgba(31, 29, 37, 0.72);
+  background-color: rgba(28, 27, 33, 0.86);
   background-repeat: no-repeat;
   background-position: center;
   background-size: 14px 14px;
-  backdrop-filter: blur(6px);
+  
   text-shadow: none !important;
   transition: background-color 0.12s ease;
 }
@@ -1999,4 +1999,59 @@ body.mobile-ui .mobile-more-actions button:first-child {
 .sidebar #logo {
   width: 34px !important;
   max-width: 34px !important;
+}
+
+
+/* ---------- Depth (Claude-Code-like contrast) ----------
+   Content area is the darkest layer; the sidebar sits one step lighter; inputs
+   and cards are lifted again and carry a hairline edge so they separate from
+   whatever they sit on. */
+:root {
+  --ui-sidebar: #23222a;
+  --ui-field: #302e38;
+  --ui-field-edge: rgba(255, 255, 255, 0.09);
+}
+.sidebar {
+  background: var(--ui-sidebar) !important;
+}
+.grid-view-selector-background {
+  background: var(--ui-bg) !important;
+}
+.sidebar input[type="text"],
+.sidebar input[type="search"],
+.sidebar input[type="number"],
+.sidebar select,
+.sidebar textarea,
+.sidebar .input-with-icon,
+.sidebar .tags-input-container > select,
+.sidebar .path-tree-container {
+  background-color: var(--ui-field) !important;
+  border: 1px solid var(--ui-field-edge) !important;
+}
+.sidebar .input-with-icon input {
+  border: none !important;
+  background-color: transparent !important;
+}
+.sidebar .search-models-field .input-with-icon {
+  background-color: #35333e !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+.sidebar .dropdown-with-list > button,
+.sidebar .designer-input-container > button,
+.sidebar .print-lifecycle-controls > button,
+.sidebar .tags-input-container > button,
+.sidebar #scan-directory-button,
+.sidebar #view-library-button {
+  background: var(--ui-field) !important;
+  border: 1px solid var(--ui-field-edge) !important;
+}
+.sidebar #current-filter.visible {
+  background: var(--ui-field) !important;
+  border: 1px solid var(--ui-field-edge) !important;
+}
+dialog.modal input,
+dialog.modal select,
+dialog.modal textarea {
+  background-color: var(--ui-bg) !important;
+  border: 1px solid var(--ui-field-edge) !important;
 }

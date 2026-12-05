@@ -4044,7 +4044,7 @@ function initializeDefaultSettings() {
       { key: 'maxThumbnailSize', value: '300' },
       { key: 'maxConcurrentRenders', value: '3' },
       { key: 'lastVersionCheck', value: new Date().toISOString() },
-      { key: 'CollectUsage', value: '1' }, // Default to opt-in for analytics
+      { key: 'CollectUsage', value: PRINTSILO_FORK ? '0' : '1' }, // PrintSilo sends no usage data
       { key: 'ClientId', value: crypto.randomUUID() }, // Generate a unique client ID
       { key: 'currentVersion', value: version }, // Use imported version from package.json
       { key: 'versionCheckPerformedOnStartup', value: 'false' }, // New setting for version check tracking
