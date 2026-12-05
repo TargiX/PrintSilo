@@ -1995,10 +1995,10 @@ body.mobile-ui .mobile-more-actions button:first-child {
 .about-section[hidden] {
   display: none !important;
 }
-/* The silo mark is tall and narrow; give it room in the brand row. */
+/* PrintSilo mark (extruded S) in the brand row. */
 .sidebar #logo {
-  width: 34px !important;
-  max-width: 34px !important;
+  width: 28px !important;
+  max-width: 28px !important;
 }
 
 
