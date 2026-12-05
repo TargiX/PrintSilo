@@ -672,7 +672,15 @@
       filters.filamentCombine = fl.combine;
     }
 
-    const normalized = normalizeTokensForIpc(readSearchBoolTokens());
+    const tokens = readSearchBoolTokens();
+    // PrintSilo: live search. The text still being typed acts as a temporary "all
+    // fields" clause ANDed onto the committed query; Enter still commits it as a pill.
+    const draft = (document.getElementById("search-filter-input")?.value || "").trim();
+    if (draft) {
+      if (tokens.length) tokens.push({ t: "op", op: "AND" });
+      tokens.push({ t: "clause", field: "all", value: draft });
+    }
+    const normalized = normalizeTokensForIpc(tokens);
     const hasSearchExpr = normalized.some(
       (x) => x.t === "clause" || x.t === "filter" || x.t === "filterMulti"
     );
