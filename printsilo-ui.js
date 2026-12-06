@@ -33,7 +33,7 @@
   // Sidebar labels read as names, not form prompts: no trailing colon, no
   // "Select " / "Filter by " prefixes ("Select Designer:" -> "Designer").
   function tidyLabels() {
-    document.querySelectorAll('.sidebar .form-group > label').forEach((label) => {
+    document.querySelectorAll('.sidebar .form-group > label, #multi-edit-panel .form-group > label').forEach((label) => {
       if (label.dataset.tidy === '1' || label.children.length) return;
       const text = label.textContent.trim()
         .replace(/:\s*$/, '')
@@ -204,7 +204,7 @@
     button.id = 'ps-queue-button';
     button.className = 'icon-button';
     button.title = 'Print Queue';
-    button.innerHTML = '<svg class="tool-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></svg><span>Queue</span>';
+    button.innerHTML = '<svg class="tool-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4.5" width="14" height="16.5" rx="2"/><path d="M9 4.5V3h6v1.5"/><path d="M9 10h6M9 13.5h6M9 17h3.5"/></svg><span>Queue</span>';
     button.addEventListener('click', () => window.PrintQueueUI && window.PrintQueueUI.openBoard());
     tools.insertBefore(button, tools.firstChild);
   }
@@ -224,7 +224,120 @@
     });
   }
 
+  // Multi-edit fields save to every selected model the moment they change. Above this many
+  // models, an overwrite of designer, license, parent or source asks first.
+  const BULK_CONFIRM_AT = 50;
+  const BULK_FIELDS = {
+    designer: ['multi-designer', 'Designer'],
+    license: ['multi-license', 'License'],
+    parentModel: ['multi-parent', 'Parent model'],
+    source: ['multi-source', 'Source']
+  };
+  function guardBulkEdits() {
+    const original = window.autoSaveMultipleModels;
+    if (typeof original !== 'function' || original.psGuarded) return;
+    const guarded = async function (field, value, options) {
+      const meta = BULK_FIELDS[field];
+      const count = typeof selectedModels !== 'undefined' ? selectedModels.size : 0;
+      if (meta && count > BULK_CONFIRM_AT) {
+        const shown = value ? `"${value}"` : 'empty';
+        if (!window.confirm(`Set ${meta[1]} to ${shown} on ${count} models?`)) {
+          const field = document.getElementById(meta[0]);
+          if (field) field.value = '';
+          return false;
+        }
+      }
+      return original.call(this, field, value, options);
+    };
+    guarded.psGuarded = true;
+    window.autoSaveMultipleModels = guarded;
+  }
+
+  // Multi-edit head: the count and Select all / Clear / Done on one row instead of three
+  // stacked full-width buttons, plus one line saying edits save immediately.
+  function compactMultiEditHead() {
+    const panel = document.getElementById('multi-edit-panel');
+    const count = panel && panel.querySelector(':scope > .selected-count');
+    const done = document.getElementById('exit-multi-edit-button');
+    const selectAll = document.getElementById('select-all-button');
+    const clear = document.getElementById('clear-selection-button');
+    if (!count || !done || !selectAll || !clear || panel.querySelector('.ps-multi-head')) return;
+    const head = document.createElement('div');
+    head.className = 'ps-multi-head';
+    const actions = document.createElement('div');
+    actions.className = 'ps-multi-actions';
+    panel.insertBefore(head, done);
+    head.append(count, actions);
+    actions.append(selectAll, clear, done);
+    selectAll.textContent = 'Select all';
+    clear.textContent = 'Clear';
+    done.textContent = 'Done';
+    const note = document.createElement('p');
+    note.className = 'ps-multi-note';
+    note.textContent = 'Changes save to all selected models at once.';
+    const heading = panel.querySelector('h3 .mobile-details-heading');
+    if (heading && /multi-edit/i.test(heading.textContent)) heading.textContent = 'Selection';
+    head.insertAdjacentElement('afterend', note);
+  }
+
+  // Shift-click selects every card between the last clicked one and this one.
+  function shiftRangeSelect() {
+    const grid = document.querySelector('.file-grid');
+    if (!grid || grid.dataset.psRange === '1') return;
+    grid.dataset.psRange = '1';
+    let anchor = null;
+    grid.addEventListener('click', (e) => {
+      const item = e.target.closest && e.target.closest('.file-item[data-filepath]:not(.parent-model-group)');
+      if (!item || !grid.contains(item)) return;
+      const path = item.getAttribute('data-filepath');
+      if (!e.shiftKey || !anchor || anchor === path || typeof normalizePathForComparison !== 'function') {
+        anchor = path;
+        return;
+      }
+      const models = grid.currentModels || [];
+      const a = normalizePathForComparison(anchor);
+      const b = normalizePathForComparison(path);
+      const from = models.findIndex((m) => normalizePathForComparison(m.filePath || '') === a);
+      const to = models.findIndex((m) => normalizePathForComparison(m.filePath || '') === b);
+      if (from < 0 || to < 0) { anchor = path; return; }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const paths = models.slice(Math.min(from, to), Math.max(from, to) + 1).map((m) => m.filePath).filter(Boolean);
+      selectPaths(paths, anchor);
+    }, true);
+  }
+
+  async function selectPaths(paths, seed) {
+    if (!isMultiSelectMode && typeof enterMultiEditMode === 'function') await enterMultiEditMode(seed);
+    paths.forEach((p) => addToSelectedModels(p));
+    const wanted = new Set(paths.map((p) => normalizePathForComparison(p)));
+    document.querySelectorAll('.file-grid .file-item[data-filepath]').forEach((el) => {
+      if (wanted.has(normalizePathForComparison(el.getAttribute('data-filepath')))) el.classList.add('selected');
+    });
+    if (typeof showMultiEditPanel === 'function') await showMultiEditPanel();
+    if (typeof updateSelectedCount === 'function') await updateSelectedCount();
+  }
+
+  // "7179 models in view · 7179 models total" says the same number twice; show the total
+  // only when a filter narrows the view.
+  function quietEqualCounts() {
+    const view = document.getElementById('view-count');
+    const total = document.getElementById('total-count');
+    const stats = view && view.parentElement;
+    if (!view || !total || !stats || stats.dataset.psCounts === '1') return;
+    stats.dataset.psCounts = '1';
+    const number = (el) => (el.textContent.match(/[\d,]+/) || [''])[0];
+    const apply = () => stats.classList.toggle('ps-counts-same', number(view) !== '' && number(view) === number(total));
+    const observer = new MutationObserver(apply);
+    [view, total].forEach((el) => observer.observe(el, { childList: true, characterData: true, subtree: true }));
+    apply();
+  }
+
   function init() {
+    guardBulkEdits();
+    compactMultiEditHead();
+    shiftRangeSelect();
+    quietEqualCounts();
     selectButton();
     queueTool();
     trimSort();

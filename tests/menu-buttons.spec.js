@@ -65,7 +65,8 @@ test.describe('Scan then menu and button checks', () => {
   test('Sidebar: sort and filter controls', async () => {
     await expandSidebarFilters(window);
     await expect(window.locator('#sort-select')).toBeVisible();
-    await expect(window.locator('#folder-select')).toBeVisible();
+    // PrintSilo: folders are browsed in the folder rail; the sidebar dropdown is hidden.
+    await expect(window.locator('#folder-select')).toBeAttached();
     await expect(window.locator('#designer-select')).toBeVisible();
     await expect(window.locator('#parent-select')).toBeVisible();
     await expect(window.locator('#license-select')).toBeVisible();
@@ -412,7 +413,8 @@ test.describe('Scan then menu and button checks', () => {
     await expect(window.locator('#exit-multi-edit-button')).toBeVisible();
     await expect(window.locator('#select-all-button')).toBeVisible();
     await expect(window.locator('#clear-selection-button')).toBeVisible();
-    await expect(window.locator('#multi-edit-tags-button')).toBeVisible();
+    // PrintSilo hides Edit Tags (it opened the global Tag Manager, not the selection's tags).
+    await expect(window.locator('#multi-edit-tags-button')).toBeAttached();
     await expect(window.locator('#multi-save-button')).toBeAttached();
     await window.locator('#exit-multi-edit-button').click();
   });

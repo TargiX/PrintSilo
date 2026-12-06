@@ -22920,9 +22920,14 @@ async function autoSaveMultipleModels(field, value, options = {}) {
     // Create a copy of selectedModels to avoid issues if the set changes during iteration
     const modelsToUpdate = Array.from(selectedModels);
     console.log(`autoSaveMultipleModels: Updating ${modelsToUpdate.length} models for field ${field}`);
-    
-    // Load all models in parallel for better performance
-    const modelLoadPromises = modelsToUpdate.map(async (filePath, index) => {
+
+    // Plain text fields: updateModelsBatch keeps every field it is not sent, so there is no
+    // need to load each model (getModel returns the thumbnail too).
+    const PLAIN_FIELDS = ['designer', 'license', 'parentModel', 'source'];
+    const loadFullModels = !PLAIN_FIELDS.includes(field);
+    const modelLoadPromises = !loadFullModels
+      ? modelsToUpdate.map((filePath) => ({ filePath, model: { filePath } }))
+      : modelsToUpdate.map(async (filePath, index) => {
       try {
         console.log(`[${index}] Loading model: ${filePath}`);
         const model = await window.electron.getModel(filePath);
@@ -22949,7 +22954,6 @@ async function autoSaveMultipleModels(field, value, options = {}) {
       const result = loadedModels[i];
       if (result) {
         const { filePath, model } = result;
-        console.log(`[${i}] Processing model update for: ${filePath}`);
         // Special handling for tags - MERGE or REPLACE based on options
         if (field === 'tags') {
           const newTags = Array.isArray(value) ? value : []; 
@@ -22980,7 +22984,6 @@ async function autoSaveMultipleModels(field, value, options = {}) {
         }
         
         modelUpdates.push({ filePath, model });
-        console.log(`[${i}] Added to batch: ${filePath}, field ${field} = ${value}`);
       } else {
         console.warn(`[${i}] Skipping null result at index ${i}`);
       }
@@ -23022,13 +23025,18 @@ async function autoSaveMultipleModels(field, value, options = {}) {
       const updatedNorm = new Set(
         modelUpdates.map(({ filePath }) => normalizePathForComparison(filePath))
       );
+      // One index over the grid instead of a scan per updated model (2,000 x 7,000 path
+      // normalizations froze the window on a full-library edit).
+      const indexByPath = new Map();
+      gridContainer.currentModels.forEach((m, idx) => {
+        indexByPath.set(normalizePathForComparison(m.filePath || m.id || ''), idx);
+      });
       for (const { filePath, model } of modelUpdates) {
-        const normalizedTarget = normalizePathForComparison(filePath);
-        const idx = gridContainer.currentModels.findIndex(m =>
-          normalizePathForComparison(m.filePath || m.id || '') === normalizedTarget
-        );
-        if (idx !== -1) {
-          gridContainer.currentModels[idx] = { ...model };
+        const idx = indexByPath.get(normalizePathForComparison(filePath));
+        if (idx !== undefined) {
+          gridContainer.currentModels[idx] = loadFullModels
+            ? { ...model }
+            : { ...gridContainer.currentModels[idx], [field]: value || null };
         }
       }
       const virtualContent = gridContainer.querySelector('.virtual-content');

@@ -5849,7 +5849,8 @@ const selectCols = MODEL_LIST_COLUMNS;
       // When limit is 0, load all models without a limit
       models = cachedPrepare(`SELECT ${selectCols} FROM models ${deletedFilter} ${orderClause}`).all();
     } else {
-      models = cachedPrepare(`SELECT ${selectCols} FROM models ${deletedFilter} ${orderClause} LIMIT ?`).all(limit);
+      // Page ids first, then columns (the thumbnail flags are costly to compute before the sort).
+      models = cachedPrepare(`SELECT ${selectCols} FROM (SELECT models.id AS page_id FROM models ${deletedFilter} ${orderClause} LIMIT ?) AS page JOIN models ON models.id = page.page_id ${orderClause}`).all(limit);
     }
     return models;
   } catch (error) {
@@ -6620,11 +6621,18 @@ const selectCols = MODEL_LIST_COLUMNS_QUALIFIED;
     let query = `SELECT ${selectCols} FROM models ${whereClause} ${orderClause}`;
     const limit = filters.limit != null && filters.limit > 0 ? Math.min(Number(filters.limit), 10000) : null;
     const offset = filters.offset != null && filters.offset >= 0 ? Number(filters.offset) : null;
+    let pageClause = '';
     if (limit != null) {
-      query += ` LIMIT ${Math.floor(limit)}`;
-      if (offset != null) query += ` OFFSET ${Math.floor(offset)}`;
+      pageClause = ` LIMIT ${Math.floor(limit)}`;
+      if (offset != null) pageClause += ` OFFSET ${Math.floor(offset)}`;
     } else if (offset != null) {
-      query += ` LIMIT 999999 OFFSET ${Math.floor(offset)}`;
+      pageClause = ` LIMIT 999999 OFFSET ${Math.floor(offset)}`;
+    }
+    if (pageClause) {
+      // Pick the page's ids first, then read columns for those rows only. The thumbnail
+      // flags read each row's image text, so computing them before the sort cost ~3x
+      // per page on a library with embedded thumbnails.
+      query = `SELECT ${selectCols} FROM (SELECT models.id AS page_id FROM models ${whereClause} ${orderClause}${pageClause}) AS page JOIN models ON models.id = page.page_id ${orderClause}`;
     }
     console.log('Executing query:', query);
     console.log('With params:', params);

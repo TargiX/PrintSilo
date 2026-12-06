@@ -50,7 +50,7 @@ test.describe('Printventory features', () => {
 
   test('Filtering: pinned search/folders and collapsible extra filters', async () => {
     await expect(window.locator('#search-filter-input')).toBeVisible();
-    await expect(window.locator('#folder-select')).toBeVisible();
+    await expect(window.locator('#folder-select')).toBeAttached();
     await expect(window.locator('#filter-stack-toggle')).toBeVisible();
     await expect(window.locator('#designer-select')).toBeHidden();
     await window.locator('#filter-stack-toggle').click();
@@ -72,14 +72,16 @@ test.describe('Printventory features', () => {
     expect(invertClipped).toBe(false);
   });
 
-  test('Folders: popover tree opens from the Folders control', async () => {
+  // PrintSilo: the folder rail is the one folder navigator on desktop (the sidebar
+  // dropdown and its popover tree are hidden).
+  test('Folders: folder rail opens from the Folders control', async () => {
     await expect(window.locator('#folder-rail-toggle')).toBeVisible();
     await expect(window.locator('#sidebar-resize-handle')).toBeVisible();
-    await window.locator('#folder-tree-button').click();
-    await expect(window.locator('#folder-tree-popover')).toBeVisible();
-    await expect(window.locator('#folder-tree-resize-handle')).toBeVisible();
-    await window.keyboard.press('Escape');
-    await expect(window.locator('#folder-tree-popover')).toBeHidden();
+    await window.locator('#folder-rail-toggle').click();
+    await expect(window.locator('#folder-rail')).toBeVisible();
+    await expect(window.locator('#folder-rail-resize-handle')).toBeVisible();
+    await window.locator('#folder-rail-close').click();
+    await expect(window.locator('#folder-rail')).toBeHidden();
   });
 
   test('View modes: view selector has List, Preview, Detailed', async () => {

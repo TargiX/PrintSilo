@@ -375,8 +375,9 @@ test.describe('Metadata and tags', () => {
 
   test('Multi-edit: Edit Tags opens Tag Manager', async () => {
     await ensureMultiEditAllSelected();
-    await expect(window.locator('#multi-edit-tags-button')).toBeVisible();
-    await window.locator('#multi-edit-tags-button').click();
+    // PrintSilo hides this button; the Tag Manager wiring behind it still works.
+    await expect(window.locator('#multi-edit-tags-button')).toBeAttached();
+    await window.evaluate(() => document.getElementById('multi-edit-tags-button').click());
     await expect(window.locator('#tag-manager-dialog')).toBeVisible();
     await expect(window.locator('#tag-manager-list .tag').first()).toBeVisible();
     await window.locator('#tag-manager-dialog button:has-text("Close")').click();
