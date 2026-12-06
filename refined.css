@@ -2430,14 +2430,16 @@ dialog.modal textarea {
    once you scroll (printsilo-ui.js toggles .ps-head-folded). Short, low-contrast motion. */
 .sidebar > .ps-sidebar-head {
   position: sticky;
-  top: -8px;
+  /* The sidebar has 20px top padding; stick at its very edge so nothing scrolls past
+     above the tabs. */
+  top: -20px;
   z-index: 5;
   flex-shrink: 0;
   align-self: stretch;
   width: 100%;
   box-sizing: border-box;
-  margin-top: -8px;
-  padding-top: 8px;
+  margin-top: -20px;
+  padding-top: 20px;
   background: inherit;
 }
 .sidebar > .ps-sidebar-head > .sidebar-brand {
@@ -2637,14 +2639,23 @@ body:not(.mobile-ui) .sidebar .form-group:has(> .dropdown-with-list > #folder-se
   display: none !important;
 }
 
-/* Tool tabs size to their labels so "Collections" fits beside five short names; the
+/* Six equal tool tabs, so hover and active boxes are all the same shape. "Collections"
+   is the only label near the cell width: it may run a hair past it, never clipped. The
    Collections icon (sized 22px in collections-ui.css) matches the others. */
 .sidebar .icon-buttons-container.sidebar-tools {
-  grid-template-columns: repeat(6, auto) !important;
-  justify-content: space-between !important;
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
 }
 .sidebar .sidebar-tools .icon-button {
-  padding: 0 2px !important;
+  padding: 8px 0 6px !important;
+  min-width: 0;
+}
+.sidebar .sidebar-tools .icon-button span {
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+}
+.sidebar .sidebar-tools #collections-button span {
+  letter-spacing: -0.03em;
 }
 .sidebar .sidebar-tools #collections-button svg {
   width: 18px !important;
