@@ -2661,3 +2661,85 @@ body:not(.mobile-ui) .sidebar .form-group:has(> .dropdown-with-list > #folder-se
   width: 18px !important;
   height: 18px !important;
 }
+
+/* ---------- Quick 3D on cards ----------
+   "3D" pill on thumbnail hover (bottom-right, clear of the ⋯ menu); when open, the
+   live model fills the thumbnail area with two small controls in the corner. */
+.file-grid .thumbnail-container { position: relative; }
+.file-grid .ps-quick3d-open {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px 0 8px;
+  border: none;
+  border-radius: 13px;
+  background: rgba(31, 29, 37, 0.82);
+  color: var(--ui-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease, background-color 0.12s ease;
+}
+.file-grid .file-item:hover .ps-quick3d-open,
+.file-grid .ps-quick3d-open:focus-visible { opacity: 1; }
+.file-grid .ps-quick3d-open:hover { background: rgba(31, 29, 37, 0.95); }
+.file-grid .ps-quick3d-on > .ps-quick3d-open,
+.file-grid .ps-quick3d-on > .thumbnail-menu-button { display: none !important; }
+.file-grid .ps-quick3d-on > img { visibility: hidden; }
+.ps-quick3d {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  overflow: hidden;
+  cursor: grab;
+}
+.ps-quick3d:active { cursor: grabbing; }
+.ps-quick3d-canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  touch-action: none;
+}
+.ps-quick3d-status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ui-text-2);
+  pointer-events: none;
+}
+.ps-quick3d.is-error .ps-quick3d-canvas { display: none; }
+.ps-quick3d-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 6px;
+}
+.ps-quick3d-btn {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(31, 29, 37, 0.82);
+  color: var(--ui-text);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ps-quick3d-btn:hover { background: rgba(31, 29, 37, 0.95); }
+.file-grid.is-list-view .ps-quick3d-open { display: none !important; }

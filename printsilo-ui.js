@@ -369,3 +369,257 @@
   // search.js clones some filter controls during its own init; re-apply once it settles.
   window.addEventListener('load', () => setTimeout(init, 1500));
 })();
+
+/**
+ * Quick 3D: a "3D" button on a card's thumbnail swaps the image for the live model, right
+ * in the card. Drag to turn, scroll to zoom, right-drag to pan; Esc, x or another card
+ * closes it. One WebGL renderer is shared and moved between cards, and it only draws
+ * while a card is open. The full Preview window is one click away (the expand button).
+ */
+(function () {
+  'use strict';
+  if (typeof window.THREE === 'undefined') return;
+  const THREE = window.THREE;
+  const MESH_EXT = new Set(['stl', '3mf', 'obj', 'ply', 'step', 'stp', 'igs', 'iges', 'lys']);
+  const ICON_3D = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>';
+  const ICON_EXPAND = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>';
+
+  let renderer = null;
+  let scene = null;
+  let camera = null;
+  let controls = null;
+  let model = null;
+  let active = null; // { card, container, overlay, filePath, token }
+  let frame = 0;
+  let token = 0;
+
+  const extOf = (filePath) => {
+    const p = String(filePath || '');
+    const name = p.includes('::') ? (p.split('::')[1] || '') : p;
+    return name.split('.').pop().toLowerCase();
+  };
+
+  function ensureRenderer() {
+    if (renderer) return;
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setClearColor(0x000000, 0);
+    if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.domElement.className = 'ps-quick3d-canvas';
+    scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xeef2ff, 0x24222c, 0.5));
+    const key = new THREE.DirectionalLight(0xffffff, 0.75);
+    key.position.set(1, -1.2, 1.6);
+    scene.add(key);
+    const fill = new THREE.DirectionalLight(0xc8d6ff, 0.25);
+    fill.position.set(-1.4, 1, 0.6);
+    scene.add(fill);
+    camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100000);
+    camera.up.set(0, 0, 1); // print files are Z-up
+    // Lights follow the camera so the side you look at is always lit.
+    camera.add(key, fill);
+    scene.add(camera);
+  }
+
+  function material() {
+    return new THREE.MeshStandardMaterial({ color: 0x8f949f, metalness: 0.1, roughness: 0.6 });
+  }
+
+  function hasColors(object) {
+    let colored = false;
+    object.traverse((c) => {
+      if (!c.isMesh) return;
+      if (c.geometry && c.geometry.attributes && c.geometry.attributes.color) colored = true;
+      const mats = Array.isArray(c.material) ? c.material : [c.material];
+      if (mats.some((m) => m && m.color && m.color.getHex() !== 0xffffff)) colored = true;
+    });
+    return colored;
+  }
+
+  async function loadObject(filePath) {
+    const ext = extOf(filePath);
+    if (ext === 'stl') {
+      const buffer = await window.loadLibraryFileBuffer(filePath);
+      const geometry = new THREE.STLLoader().parse(buffer);
+      geometry.computeVertexNormals();
+      return new THREE.Mesh(geometry, material());
+    }
+    if (ext === '3mf') {
+      const json = await window.electron.parse3MFPreview(filePath, `ps3d_${Date.now()}`);
+      if (!json) throw new Error('Could not read this 3MF');
+      for (const g of json.geometries || []) {
+        const data = g && g.data;
+        if (!data) continue;
+        for (const attr of Object.values(data.attributes || {})) {
+          if (attr && attr.array != null && !Array.isArray(attr.array)) attr.array = Object.values(attr.array);
+        }
+        if (data.index && data.index.array != null && !Array.isArray(data.index.array)) data.index.array = Object.values(data.index.array);
+      }
+      return new THREE.ObjectLoader().parse(json);
+    }
+    if (typeof window.loadModel !== 'function') throw new Error('3D loader is not available');
+    const object = await window.loadModel(filePath);
+    if (!object) throw new Error(`Could not read this ${ext.toUpperCase()}`);
+    return object;
+  }
+
+  function disposeModel() {
+    if (!model) return;
+    scene.remove(model);
+    model.traverse((c) => {
+      if (c.geometry) c.geometry.dispose();
+      const mats = Array.isArray(c.material) ? c.material : [c.material];
+      mats.forEach((m) => m && m.dispose && m.dispose());
+    });
+    model = null;
+  }
+
+  function frameModel(object) {
+    object.traverse((c) => {
+      if (!c.isMesh) return;
+      if (c.geometry && !c.geometry.attributes.normal) c.geometry.computeVertexNormals();
+      const mats = Array.isArray(c.material) ? c.material : [c.material];
+      mats.forEach((m) => { if (m) m.side = THREE.DoubleSide; });
+    });
+    if (!hasColors(object)) object.traverse((c) => { if (c.isMesh) c.material = material(); });
+    const box = new THREE.Box3().setFromObject(object);
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    object.position.sub(center);
+    const radius = Math.max(size.length() / 2, 0.001);
+    const distance = radius / Math.sin((camera.fov * Math.PI) / 360) * 1.05;
+    camera.near = distance / 100;
+    camera.far = distance * 100;
+    // Same three-quarter view as the thumbnails: front-right, a little from above.
+    camera.position.set(distance * 0.55, -distance * 0.7, distance * 0.45);
+    camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
+  }
+
+  function resize() {
+    if (!active) return;
+    const rect = active.container.getBoundingClientRect();
+    const w = Math.max(1, Math.round(rect.width));
+    const h = Math.max(1, Math.round(rect.height));
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+
+  function loop() {
+    frame = 0;
+    if (!active) return;
+    // The grid re-renders cards on filter, sort and scroll; stop when ours is gone.
+    if (!active.container.isConnected) { close(); return; }
+    controls && controls.update();
+    renderer.render(scene, camera);
+    frame = requestAnimationFrame(loop);
+  }
+
+  function close() {
+    if (!active) return;
+    token += 1;
+    cancelAnimationFrame(frame);
+    frame = 0;
+    if (controls) { controls.dispose(); controls = null; }
+    disposeModel();
+    active.overlay.remove();
+    active.container.classList.remove('ps-quick3d-on');
+    active = null;
+  }
+
+  async function open(card, container, filePath) {
+    close();
+    ensureRenderer();
+    const myToken = ++token;
+    const overlay = document.createElement('div');
+    overlay.className = 'ps-quick3d';
+    overlay.innerHTML =
+      '<div class="ps-quick3d-status">Loading 3D…</div>' +
+      '<div class="ps-quick3d-actions">' +
+      `<button type="button" class="ps-quick3d-btn" data-act="full" title="Open in Preview">${ICON_EXPAND}</button>` +
+      '<button type="button" class="ps-quick3d-btn" data-act="close" title="Close 3D (Esc)" aria-label="Close 3D">×</button>' +
+      '</div>';
+    // The card selects or opens details on click; keep the viewer's own input to itself.
+    ['click', 'dblclick', 'mousedown', 'pointerdown', 'contextmenu', 'touchstart'].forEach((type) => {
+      overlay.addEventListener(type, (e) => {
+        e.stopPropagation();
+        if (type === 'contextmenu') e.preventDefault();
+      });
+    });
+    overlay.addEventListener('click', (e) => {
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      if (act === 'close') close();
+      if (act === 'full') { close(); window.openPreview && window.openPreview(filePath); }
+    });
+    overlay.prepend(renderer.domElement);
+    container.appendChild(overlay);
+    container.classList.add('ps-quick3d-on');
+    active = { card, container, overlay, filePath };
+    resize();
+    renderer.clear();
+
+    try {
+      const object = await loadObject(filePath);
+      if (myToken !== token) return;
+      model = object;
+      scene.add(model);
+      frameModel(model);
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+      controls.screenSpacePanning = true;
+      controls.autoRotate = true;
+      controls.autoRotateSpeed = 1.6;
+      // A slow turn shows it is live; the first touch hands control to the mouse.
+      renderer.domElement.addEventListener('pointerdown', () => { if (controls) controls.autoRotate = false; }, { once: true });
+      renderer.domElement.addEventListener('wheel', () => { if (controls) controls.autoRotate = false; }, { once: true, passive: true });
+      overlay.querySelector('.ps-quick3d-status').remove();
+      overlay.classList.add('is-ready');
+      if (!frame) frame = requestAnimationFrame(loop);
+    } catch (error) {
+      if (myToken !== token) return;
+      const status = overlay.querySelector('.ps-quick3d-status');
+      if (status) status.textContent = (error && error.message) || 'Could not load 3D';
+      overlay.classList.add('is-error');
+    }
+  }
+
+  function filePathOf(card) {
+    return card.getAttribute('data-filepath')
+      || card.querySelector('[data-filepath]')?.getAttribute('data-filepath')
+      || '';
+  }
+
+  // Add the button the first time the pointer reaches a card: the grid creates and
+  // recycles cards often, so this stays cheap and needs no hook into upstream rendering.
+  function addButton(card) {
+    if (card.dataset.ps3d) return;
+    const container = card.querySelector(':scope > .thumbnail-container');
+    const filePath = filePathOf(card);
+    card.dataset.ps3d = '1';
+    if (!container || !MESH_EXT.has(extOf(filePath))) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ps-quick3d-open';
+    button.title = 'Turn it in 3D';
+    button.innerHTML = `${ICON_3D}<span>3D</span>`;
+    ['mousedown', 'pointerdown', 'dblclick'].forEach((type) => button.addEventListener(type, (e) => e.stopPropagation()));
+    button.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      open(card, container, filePathOf(card) || filePath);
+    });
+    container.appendChild(button);
+  }
+
+  document.addEventListener('pointerover', (e) => {
+    const card = e.target.closest && e.target.closest('.file-grid .file-item');
+    if (card) addButton(card);
+  }, { passive: true });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && active) { e.stopPropagation(); close(); }
+  }, true);
+  window.addEventListener('resize', resize);
+  window.PrintSiloQuick3D = { open, close };
+})();
