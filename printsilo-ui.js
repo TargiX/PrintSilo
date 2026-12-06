@@ -397,6 +397,23 @@
   const ICON_3D = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>';
   const ICON_EXPAND = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>';
 
+  const ICON_CHAT = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17h-7l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 5 5Z"/><path d="M8 10h8M8 13h5"/></svg>';
+
+  // Copies the model file and opens ChatGPT (ask-chatgpt.js in the main process).
+  async function askChatGPT(filePath) {
+    if (!window.electron || typeof window.electron.invoke !== 'function') return;
+    try {
+      const result = await window.electron.invoke('printsilo-ask-chatgpt', filePath);
+      const message = result && (result.ok ? result.message : result.error);
+      if (message && typeof window.showToast === 'function') {
+        window.showToast(message, { type: result.ok ? 'success' : 'error', duration: 6000 });
+      }
+    } catch (error) {
+      console.error('[quick3d] Ask ChatGPT failed:', error);
+    }
+  }
+  window.PrintSiloAskChatGPT = askChatGPT;
+
   let renderer = null;
   let scene = null;
   let camera = null;
@@ -555,6 +572,7 @@
     overlay.innerHTML =
       '<div class="ps-quick3d-status">Loading 3D…</div>' +
       '<div class="ps-quick3d-actions">' +
+      `<button type="button" class="ps-quick3d-btn" data-act="chatgpt" title="Ask ChatGPT about this model">${ICON_CHAT}</button>` +
       `<button type="button" class="ps-quick3d-btn" data-act="full" title="Open in Preview">${ICON_EXPAND}</button>` +
       '<button type="button" class="ps-quick3d-btn" data-act="close" title="Close 3D (Esc)" aria-label="Close 3D">×</button>' +
       '</div>';
@@ -569,6 +587,7 @@
       const act = e.target.closest('[data-act]')?.dataset.act;
       if (act === 'close') close();
       if (act === 'full') { close(); window.openPreview && window.openPreview(filePath); }
+      if (act === 'chatgpt') askChatGPT(filePath);
     });
     overlay.prepend(renderer.domElement);
     container.appendChild(overlay);

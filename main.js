@@ -4,6 +4,7 @@ const { app, BrowserWindow, ipcMain, screen, dialog, Menu, shell, contextBridge 
 const PRINTSILO_FORK = true;
 const PRINTSILO_BRAND = require('./brand');
 PRINTSILO_BRAND.installMain(require('electron'));
+require('./ask-chatgpt').installMain(require('electron'));
 
 // PrintSilo keeps its own data folder so it can run next to Printventory without
 // sharing a database. The first packaged launch copies an existing Printventory
