@@ -162,15 +162,28 @@
     if (banner && banner.parentElement === chrome) head.append(banner);
     head.append(tools);
     sidebar.insertBefore(head, chrome);
-    let folded = false;
+    // The head sticks with its top offset by the brand row's height, so the brand scrolls
+    // away with the content and the tabs stay pinned. Nothing changes height while
+    // scrolling (a collapsing brand row used to shift the scroll position near the top
+    // and fold/unfold in a loop).
+    const PIN_GAP = 12; // tabs rest this far below the sidebar's top edge
+    let travel = 0;
+    const syncBrandHeight = () => {
+      // Distance from the head's top padding to the tabs: how far the head scrolls
+      // before the tabs pin.
+      travel = Math.max(0, tools.offsetTop - head.offsetTop - PIN_GAP);
+      head.style.setProperty("--ps-brand-h", `${Math.round(travel)}px`);
+    };
+    syncBrandHeight();
+    if (typeof ResizeObserver === 'function') new ResizeObserver(syncBrandHeight).observe(brand);
+    // The brand row fades as it scrolls under the edge (opacity only, no layout change).
     let frame = 0;
     sidebar.addEventListener('scroll', () => {
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        // Hysteresis so the fold does not flicker around the threshold.
-        const next = folded ? sidebar.scrollTop > 4 : sidebar.scrollTop > 24;
-        if (next !== folded) { folded = next; sidebar.classList.toggle('ps-head-folded', folded); }
+        const t = travel ? Math.min(1, sidebar.scrollTop / travel) : 0;
+        brand.style.opacity = String(1 - t);
       });
     }, { passive: true });
   }

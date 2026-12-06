@@ -2426,13 +2426,13 @@ dialog.modal textarea {
 }
 
 /* ---------- Sidebar head ----------
-   Tool tabs stay pinned at the top of the scrolling sidebar; the brand row folds away
-   once you scroll (printsilo-ui.js toggles .ps-head-folded). Short, low-contrast motion. */
+   Tool tabs stay pinned at the top of the scrolling sidebar; the brand row above them
+   scrolls away with the content. */
 .sidebar > .ps-sidebar-head {
   position: sticky;
-  /* The sidebar has 20px top padding; stick at its very edge so nothing scrolls past
-     above the tabs. */
-  top: -20px;
+  /* The sidebar has 20px top padding; stick at its very edge, minus the brand row
+     (printsilo-ui.js measures it), so only the tabs stay pinned. */
+  top: calc(-20px - var(--ps-brand-h, 0px));
   z-index: 5;
   flex-shrink: 0;
   align-self: stretch;
@@ -2445,19 +2445,6 @@ dialog.modal textarea {
 .sidebar > .ps-sidebar-head > .sidebar-brand {
   max-height: 60px;
   overflow: hidden;
-  transition: max-height 0.22s ease, opacity 0.18s ease, transform 0.22s ease, padding-bottom 0.22s ease;
-}
-.sidebar.ps-head-folded > .ps-sidebar-head > .sidebar-brand {
-  max-height: 0;
-  padding-bottom: 0 !important;
-  opacity: 0;
-  transform: translateY(-6px);
-}
-.sidebar > .ps-sidebar-head > .sidebar-tools {
-  transition: border-color 0.22s ease;
-}
-@media (prefers-reduced-motion: reduce) {
-  .sidebar > .ps-sidebar-head > .sidebar-brand { transition: none; }
 }
 body.mobile-ui .sidebar > .ps-sidebar-head {
   position: static;
