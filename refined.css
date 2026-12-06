@@ -2735,3 +2735,64 @@ body:not(.mobile-ui) .sidebar .form-group:has(> .dropdown-with-list > #folder-se
 }
 .ps-quick3d-btn:hover { background: rgba(31, 29, 37, 0.95); }
 .file-grid.is-list-view .ps-quick3d-open { display: none !important; }
+
+/* ---------- List view: row actions on the right ----------
+   The ⋯ menu sat on the 60px thumbnail. In the list it is the last cell instead: the
+   thumbnail box steps aside (display: contents) so the button becomes a row item, pinned
+   to the pane's right edge while the columns scroll sideways. It overlaps the empty end
+   of the last column, so the column width math is unchanged. */
+/* overflow: clip still clips but, unlike hidden, does not make the row a scroll
+   container, so the sticky button pins to the grid's edge. */
+.file-grid.is-list-view .file-item-list {
+  overflow: clip !important;
+}
+.file-grid.is-list-view .file-item-list > .thumbnail-container {
+  display: contents !important;
+}
+.file-grid.is-list-view .file-item-list > .thumbnail-container > img {
+  width: 60px !important;
+  min-width: 60px !important;
+  height: 44px !important;
+  flex: 0 0 60px !important;
+  align-self: center !important;
+  object-fit: contain !important;
+  border-radius: 6px;
+}
+.file-grid.is-list-view .file-item-list .thumbnail-menu-button {
+  order: 99;
+  position: sticky !important;
+  top: auto !important;
+  bottom: auto !important;
+  left: auto !important;
+  right: 30px !important; /* the list's row inset, so it rests where it ends anyway */
+  z-index: 3 !important;
+  align-self: center !important;
+  flex: 0 0 28px !important;
+  margin: 0 0 0 -40px !important;
+  padding: 0 !important;
+  font-size: 0 !important;
+  transform: none !important;
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 8px !important;
+  background: var(--ui-surface) !important;
+  color: var(--ui-text-2) !important;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.file-grid.is-list-view .file-item-list .thumbnail-menu-button::before {
+  content: '\22EF';
+  font-size: 18px;
+  line-height: 28px;
+  display: block;
+  width: 100%;
+  text-align: center;
+}
+.file-grid.is-list-view .file-item-list:hover .thumbnail-menu-button,
+.file-grid.is-list-view .file-item-list .thumbnail-menu-button:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.file-grid.is-list-view .file-item-list .thumbnail-menu-button:hover {
+  color: var(--ui-text) !important;
+}
