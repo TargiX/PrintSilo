@@ -431,7 +431,8 @@
       if (!c.isMesh) return;
       if (c.geometry && c.geometry.attributes && c.geometry.attributes.color) colored = true;
       const mats = Array.isArray(c.material) ? c.material : [c.material];
-      if (mats.some((m) => m && m.color && m.color.getHex() !== 0xffffff)) colored = true;
+      // The 3MF parser's default is #cccccc and loaders default to white: not real colors.
+      if (mats.some((m) => m && (m.map || m.vertexColors || (m.color && ![0xffffff, 0xcccccc].includes(m.color.getHex()))))) colored = true;
     });
     return colored;
   }
@@ -593,11 +594,16 @@
 
   // Add the button the first time the pointer reaches a card: the grid creates and
   // recycles cards often, so this stays cheap and needs no hook into upstream rendering.
+  // The virtual grid reuses card nodes for other models, so remember which path the
+  // button was made for. Multi-image cards (3MF plates) wrap the thumbnail in
+  // .thumbnail-wrapper with prev/next strips; mount on the wrapper to cover those too.
   function addButton(card) {
-    if (card.dataset.ps3d) return;
-    const container = card.querySelector(':scope > .thumbnail-container');
     const filePath = filePathOf(card);
-    card.dataset.ps3d = '1';
+    if (card.dataset.ps3d === filePath) return;
+    card.dataset.ps3d = filePath;
+    card.querySelectorAll('.ps-quick3d-open').forEach((b) => b.remove());
+    const container = card.querySelector(':scope > .thumbnail-wrapper')
+      || card.querySelector(':scope > .thumbnail-container');
     if (!container || !MESH_EXT.has(extOf(filePath))) return;
     const button = document.createElement('button');
     button.type = 'button';

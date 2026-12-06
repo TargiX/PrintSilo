@@ -2691,8 +2691,13 @@ body:not(.mobile-ui) .sidebar .form-group:has(> .dropdown-with-list > #folder-se
 .file-grid .ps-quick3d-open:focus-visible { opacity: 1; }
 .file-grid .ps-quick3d-open:hover { background: rgba(31, 29, 37, 0.95); }
 .file-grid .ps-quick3d-on > .ps-quick3d-open,
-.file-grid .ps-quick3d-on > .thumbnail-menu-button { display: none !important; }
-.file-grid .ps-quick3d-on > img { visibility: hidden; }
+.file-grid .ps-quick3d-on .thumbnail-menu-button,
+.file-grid .ps-quick3d-on > .thumbnail-nav-left,
+.file-grid .ps-quick3d-on > .thumbnail-nav-right,
+.file-grid .ps-quick3d-on > .thumbnail-count-badge { display: none !important; }
+.file-grid .ps-quick3d-on img { visibility: hidden; }
+.file-grid .thumbnail-wrapper > .ps-quick3d-open { z-index: 6; }
+.file-grid .thumbnail-wrapper > .ps-quick3d { z-index: 7; }
 .ps-quick3d {
   position: absolute;
   inset: 0;
