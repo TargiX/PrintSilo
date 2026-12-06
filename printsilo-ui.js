@@ -169,13 +169,21 @@
     const PIN_GAP = 12; // tabs rest this far below the sidebar's top edge
     let travel = 0;
     const syncBrandHeight = () => {
-      // Distance from the head's top padding to the tabs: how far the head scrolls
-      // before the tabs pin.
-      travel = Math.max(0, tools.offsetTop - head.offsetTop - PIN_GAP);
-      head.style.setProperty("--ps-brand-h", `${Math.round(travel)}px`);
+      // Distance from the head's top edge to the tabs, measured inside the head so it is
+      // the same whether or not the head is currently stuck (offsetTop of a sticky
+      // element is not). That is how far the head scrolls before the tabs pin.
+      const next = Math.max(0, Math.round(tools.getBoundingClientRect().top - head.getBoundingClientRect().top) - PIN_GAP);
+      if (next === travel) return;
+      travel = next;
+      head.style.setProperty('--ps-brand-h', `${travel}px`);
     };
     syncBrandHeight();
-    if (typeof ResizeObserver === 'function') new ResizeObserver(syncBrandHeight).observe(brand);
+    // The brand row, fonts and the maintenance banner (also in the head) change the offset.
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(syncBrandHeight);
+      [head, brand].forEach((el) => observer.observe(el));
+    }
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(syncBrandHeight);
     // The brand row fades as it scrolls under the edge (opacity only, no layout change).
     let frame = 0;
     sidebar.addEventListener('scroll', () => {
