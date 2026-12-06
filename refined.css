@@ -1857,7 +1857,8 @@ body.mobile-ui .mobile-more-actions button:first-child {
   top: 6px !important;
   right: 6px !important;
   font-size: 11px !important;
-  background: rgba(31, 29, 37, 0.55) !important;
+  /* background-color, not the shorthand: the shorthand dropped the dot glyph image. */
+  background-color: rgba(31, 29, 37, 0.55) !important;
 }
 /* "…" as a centred three-dot glyph (text ellipsis sits on the baseline). */
 .file-grid .thumbnail-menu-button {
@@ -2795,4 +2796,23 @@ body:not(.mobile-ui) .sidebar .form-group:has(> .dropdown-with-list > #folder-se
 }
 .file-grid.is-list-view .file-item-list .thumbnail-menu-button:hover {
   color: var(--ui-text) !important;
+}
+
+/* ---------- 3D Preview: no flicker while rotating ----------
+   Blurred backdrops (the dialog's ::backdrop and the many blur(10px) panels under it) are
+   re-composited on every WebGL frame; on macOS that intermittently drops the dialog's
+   layer and the page shows through. While Preview is open, nothing blurs: a plain dim
+   backdrop and an isolated, opaque canvas layer. */
+#preview-dialog::backdrop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(12, 12, 15, 0.72) !important;
+}
+body:has(#preview-dialog[open]) *:not(#preview-dialog):not(#preview-dialog *) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+#preview-dialog #preview-canvas-container {
+  isolation: isolate;
+  contain: paint;
 }
