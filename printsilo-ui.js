@@ -431,8 +431,10 @@
       if (!c.isMesh) return;
       if (c.geometry && c.geometry.attributes && c.geometry.attributes.color) colored = true;
       const mats = Array.isArray(c.material) ? c.material : [c.material];
-      // The 3MF parser's default is #cccccc and loaders default to white: not real colors.
-      if (mats.some((m) => m && (m.map || m.vertexColors || (m.color && ![0xffffff, 0xcccccc].includes(m.color.getHex()))))) colored = true;
+      // Filament colors from a 3MF project are real even when white; otherwise the
+      // parser's #cccccc and loaders' white are defaults, not colors.
+      if (mats.some((m) => m && (/^3mf-filament/.test(m.name || '') || m.map || m.vertexColors
+        || (m.color && ![0xffffff, 0xcccccc].includes(m.color.getHex()))))) colored = true;
     });
     return colored;
   }
@@ -456,7 +458,9 @@
         }
         if (data.index && data.index.array != null && !Array.isArray(data.index.array)) data.index.array = Object.values(data.index.array);
       }
-      return new THREE.ObjectLoader().parse(json);
+      const object = new THREE.ObjectLoader().parse(json);
+      if (typeof window.linearizeFilamentColors === 'function') window.linearizeFilamentColors(object);
+      return object;
     }
     if (typeof window.loadModel !== 'function') throw new Error('3D loader is not available');
     const object = await window.loadModel(filePath);
