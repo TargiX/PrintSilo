@@ -1,13 +1,14 @@
 {
+  "productName": "PrintSilo",
   "website": {
-    "owner": "TechJeeper",
-    "repo": "Printventory-Website",
-    "branch": "main"
+    "enabled": false
   },
   "discord": {
-    "guildId": "1331093666915156059",
-    "channelId": "1331101902196310018",
-    "downloadBaseUrl": "https://printventory.techjeeper.com",
+    "enabled": false,
+    "downloadBaseUrl": "https://github.com/TargiX/PrintSilo/releases/download/v{version}",
+    "downloads": [
+      "PrintSilo-{version}-universal.dmg"
+    ],
     "betaTestersRoleName": "beta-testers",
     "botCredentialsFile": ".discord"
   }

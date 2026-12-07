@@ -204,17 +204,26 @@ function prependWebsiteChange(existingContent, version, bullets) {
   return `${section}${trimmed}\n`;
 }
 
-function buildDownloadLinks(version, baseUrl) {
-  const root = baseUrl.replace(/\/$/, '');
-  return [
-    `${root}/Printventory-Setup-${version}.exe`,
-    `${root}/printventory-${version}-universal.dmg`,
-    `${root}/printventory-${version}.AppImage`,
-  ];
+const DEFAULT_DOWNLOADS = [
+  'Printventory-Setup-{version}.exe',
+  'printventory-{version}-universal.dmg',
+  'printventory-{version}.AppImage',
+];
+
+/** Download links from discord.downloadBaseUrl and discord.downloads; "{version}" is filled in both. */
+function buildDownloadLinks(version, baseUrl, downloads) {
+  const fill = (text) => String(text).split('{version}').join(version);
+  const root = fill(baseUrl).replace(/\/$/, '');
+  const files = Array.isArray(downloads) && downloads.length > 0 ? downloads : DEFAULT_DOWNLOADS;
+  return files.map((file) => `${root}/${fill(file)}`);
 }
 
-function buildDiscordAnnouncement(version, baseUrl, bullets, roleId) {
-  const links = buildDownloadLinks(version, baseUrl);
+function productName(config) {
+  return (config && config.productName) || 'Printventory';
+}
+
+function buildDiscordAnnouncement(version, baseUrl, bullets, roleId, downloads, name = 'Printventory') {
+  const links = buildDownloadLinks(version, baseUrl, downloads);
   const changeLines =
     bullets.length > 0
       ? bullets.map((line) => (line.startsWith('- ') ? line : `- ${line}`))
@@ -222,7 +231,7 @@ function buildDiscordAnnouncement(version, baseUrl, bullets, roleId) {
 
   return [
     `<@&${roleId}>`,
-    `**Printventory ${version} beta is ready for testing!**`,
+    `**${name} ${version} beta is ready for testing!**`,
     '',
     'Downloads:',
     ...links,
@@ -465,7 +474,9 @@ async function updateDiscordLatestBuilds(discordConfig, token, version, bullets,
     version,
     discordConfig.downloadBaseUrl,
     bullets,
-    roleId
+    roleId,
+    discordConfig.downloads,
+    discordConfig.productName
   );
 
   if (dryRun) {
@@ -474,7 +485,7 @@ async function updateDiscordLatestBuilds(discordConfig, token, version, bullets,
     return;
   }
 
-  console.log(`Posting Discord #latest-builds announcement for v${version} (Printventory-Build bot)...`);
+  console.log(`Posting Discord #latest-builds announcement for ${discordConfig.productName} v${version}...`);
   const message = await postDiscordAnnouncement(discordConfig, token, content, roleId);
   persistBetaTestersRoleId(roleId);
   console.log(`Discord announcement posted (${message.id}), tagged @beta-testers.`);
@@ -485,8 +496,17 @@ async function main() {
   const config = loadConfig();
   const version = loadVersion(args.version);
   const targets = resolveTargets(args);
-  const discordConfig = applyDiscordEnv(config.discord || {});
+  const discordConfig = { ...applyDiscordEnv(config.discord || {}), productName: productName(config) };
   const websiteConfig = config.website;
+  // A fork without its own website or Discord channel turns those targets off in the config.
+  if (targets.website && (!websiteConfig || websiteConfig.enabled === false || !websiteConfig.owner)) {
+    console.log('Website update skipped: no website configured (website.enabled is false).');
+    targets.website = false;
+  }
+  if (targets.discord && (discordConfig.enabled === false || !discordConfig.channelId)) {
+    console.log('Discord announcement skipped: no channel configured (discord.enabled is false).');
+    targets.discord = false;
+  }
 
   const changelogSource =
     args.changelog ||
@@ -494,10 +514,10 @@ async function main() {
     process.env.RELEASE_BODY ||
     process.env.GITHUB_EVENT_RELEASE_BODY;
 
-  const bullets = normalizeChangelogInput(changelogSource);
-  if (bullets.length === 0 && changelogSource) {
-    bullets.push(...parseReleaseBody(changelogSource));
-  }
+  // Explicit changelog lines are taken as they are; a release body keeps only its bullets
+  // (headings and the download line are not changes).
+  const explicit = Boolean(args.changelog || process.env.CHANGELOG);
+  const bullets = explicit ? normalizeChangelogInput(changelogSource) : parseReleaseBody(changelogSource);
 
   if (bullets.length === 0) {
     console.error('No changelog provided. Use --changelog, CHANGELOG, or RELEASE_BODY.');
