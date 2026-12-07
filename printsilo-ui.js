@@ -31,6 +31,10 @@
     const input = document.getElementById('search-filter-input');
     if (!input || input.dataset.liveSearch === '1') return;
     input.dataset.liveSearch = '1';
+    // Search once typing pauses for a second, not between keystrokes; a single letter
+    // matches half the library, so live search starts at two (clearing still searches).
+    const LIVE_SEARCH_DELAY = 1000;
+    const LIVE_SEARCH_MIN = 2;
     let timer = null;
     let lastValue = input.value.trim();
     input.addEventListener('input', () => {
@@ -38,6 +42,7 @@
       timer = setTimeout(() => {
         const value = input.value.trim();
         if (value === lastValue) return;
+        if (value.length > 0 && value.length < LIVE_SEARCH_MIN) return;
         lastValue = value;
         if (typeof window.performCombinedSearch === 'function') {
           quietSearches += 1;
@@ -46,12 +51,14 @@
             .catch(() => {})
             .finally(() => { quietSearches = Math.max(0, quietSearches - 1); });
         }
-      }, 220);
+      }, LIVE_SEARCH_DELAY);
     });
     quietFilterControls();
     // Enter clears the field after committing a pill; keep lastValue in sync.
     input.addEventListener('keypress', (e) => {
-      if (e.key === 'Enter') setTimeout(() => { lastValue = input.value.trim(); }, 0);
+      if (e.key !== 'Enter') return;
+      clearTimeout(timer); // Enter searches now; drop the pending live search
+      setTimeout(() => { lastValue = input.value.trim(); }, 0);
     });
   }
 
