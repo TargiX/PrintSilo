@@ -2894,3 +2894,10 @@ dialog.modal .dialog-buttons > button[id*="save"],
 dialog.modal .dialog-buttons > button[class*="primary"] {
   order: 2;
 }
+dialog.modal .dialog-buttons > #parts-stock-close,
+dialog.modal .dialog-buttons > #filament-manager-close {
+  width: auto !important;
+  border: none !important;
+  background: var(--ui-raised) !important;
+  color: var(--ui-text) !important;
+}
