@@ -2948,3 +2948,26 @@ dialog.modal .dialog-buttons > #filament-manager-close {
   cursor: text;
   user-select: none;
 }
+
+/* Preview wall: the tile's own Preview button already opens 3D, so the card 3D pill is
+   not shown here (it stretched across the tile under Preview). Preview itself matches
+   the other on-image controls instead of a grey 4px slab. */
+.file-grid.preview-wall .ps-quick3d-open { display: none !important; }
+.file-grid.preview-wall .preview-tile-open-btn {
+  background: rgba(31, 29, 37, 0.82) !important;
+  color: var(--ui-text) !important;
+  border-radius: 999px !important;
+  width: auto !important;
+  min-width: 0 !important;
+  flex: 0 0 auto !important;
+  padding: 5px 16px !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  line-height: 14px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12) !important;
+  filter: none !important;
+}
+.file-grid.preview-wall .preview-tile-open-btn:hover {
+  background: rgba(31, 29, 37, 0.95) !important;
+  color: #ffffff !important;
+}
