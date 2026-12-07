@@ -25,6 +25,34 @@
     window.toggleFilterControls = quiet;
   }
 
+  // Double-click a search pill to edit it: its text goes back into the search field and
+  // the pill goes away; the draft in the field keeps the same results until Enter.
+  function wireEditableSearchPills() {
+    const box = document.getElementById('current-filter');
+    if (!box || box.dataset.psPillEdit === '1') return;
+    box.dataset.psPillEdit = '1';
+    box.addEventListener('dblclick', (e) => {
+      const pill = e.target.closest('.filter-pill-search-clause[data-filter-type="searchToken"]');
+      if (!pill || e.target.closest('.filter-remove')) return;
+      const index = Number(pill.dataset.tokenIndex);
+      const token = Array.isArray(window.searchBoolTokens) ? window.searchBoolTokens[index] : null;
+      const input = document.getElementById('search-filter-input');
+      const remove = pill.querySelector('.filter-remove');
+      if (!token || token.t !== 'clause' || !input || !remove) return;
+      e.preventDefault();
+      window.getSelection && window.getSelection().removeAllRanges();
+      const draft = input.value.trim();
+      input.value = draft ? `${draft} ${token.value}` : String(token.value);
+      const clear = document.getElementById('clear-filter-search-button');
+      if (clear) { clear.classList.remove('hidden'); clear.style.display = 'block'; }
+      // Focus first: a search started while the field has focus leaves the controls enabled.
+      input.focus();
+      remove.click(); // removes the pill and searches once, with the text now in the field
+      const end = input.value.length;
+      input.setSelectionRange(end, end); // caret at the end, ready to edit
+    });
+  }
+
   // Live search: results follow the text as you type (query-builder.js treats the
   // draft as a temporary clause); Enter still commits it as a query pill.
   function wireLiveSearch() {
@@ -395,6 +423,7 @@
     queueTool();
     trimSort();
     wireLiveSearch();
+    wireEditableSearchPills();
     tidyLabels();
     groupPrintStatusOptions();
     organizeModelDetails();

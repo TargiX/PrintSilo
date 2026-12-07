@@ -677,7 +677,9 @@
     // fields" clause ANDed onto the committed query; Enter still commits it as a pill.
     const draft = (document.getElementById("search-filter-input")?.value || "").trim();
     if (draft) {
-      if (tokens.length) tokens.push({ t: "op", op: "AND" });
+      // After an operator (coffee OR …) the draft fills the gap; otherwise it ANDs on.
+      const last = tokens.length ? tokens[tokens.length - 1] : null;
+      if (last && isSearchOperand(last)) tokens.push({ t: "op", op: "AND" });
       tokens.push({ t: "clause", field: "all", value: draft });
     }
     const normalized = normalizeTokensForIpc(tokens);

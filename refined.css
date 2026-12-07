@@ -2923,3 +2923,28 @@ dialog.modal .dialog-buttons > #filament-manager-close {
   margin: 0 0 8px !important;
   padding: 0 !important;
 }
+
+/* Query operators (AND / OR / NOT) read as glue between pills, not as pills: no fill,
+   small caps in the muted text color. */
+#current-filter .filter-pill.filter-pill-search-op,
+#current-filter .filter-pill-logic-connector {
+  background: transparent !important;
+  box-shadow: inset 0 0 0 1px var(--ui-line) !important;
+  color: var(--ui-text-3) !important;
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+#current-filter .filter-pill.filter-pill-search-op:hover {
+  background: var(--ui-raised) !important;
+  color: var(--ui-text-2) !important;
+}
+#current-filter .filter-pill.filter-pill-search-op .filter-remove {
+  color: var(--ui-text-3) !important;
+}
+/* Search pills can be edited with a double-click. */
+#current-filter .filter-pill-search-clause[data-filter-type="searchToken"]:not(.filter-pill-query-atom) {
+  cursor: text;
+  user-select: none;
+}

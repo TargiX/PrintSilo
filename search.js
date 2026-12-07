@@ -547,8 +547,8 @@ function updateFilterIndicator(count) {
               ? ' <span class="pill-notes-off">notes off</span>'
               : "";
             const searchLine = isAll
-              ? `Search: &quot;${esc(tok.value)}&quot;${notesOff} ${invertLabel}`
-              : `Search (${esc(flab)}): &quot;${esc(tok.value)}&quot; ${invertLabel}`;
+              ? `${esc(tok.value)}${notesOff} ${invertLabel}`
+              : `${esc(flab)}: ${esc(tok.value)} ${invertLabel}`;
             message += `<div class="filter-pill filter-pill-search-clause ${inverted.search ? "inverted" : ""}" data-filter-type="searchToken" data-token-index="${i}">
               ${searchLine}
               <span class="filter-remove" data-filter-type="searchToken" data-token-index="${i}">×</span>
