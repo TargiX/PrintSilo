@@ -255,8 +255,19 @@
       return false;
     });
     collapseAdjacentDuplicateBinaryOps(out);
-    while (out.length && out[out.length - 1].t === "op") out.pop();
-    while (out.length && out[out.length - 1].t === "not") out.pop();
+    // An expression cannot start with AND / OR or have NOT before an operator; the
+    // backend rejects the whole query then and shows the entire library.
+    for (let i = out.length - 1; i > 0; i--) {
+      if (out[i].t === "op" && (out[i - 1].t === "op" || out[i - 1].t === "not")) out.splice(i, 1);
+    }
+    while (out.length && out[0].t === "op") out.shift();
+    // Two operands side by side (an operator pill was removed) mean AND.
+    for (let i = out.length - 1; i > 0; i--) {
+      if (isSearchOperand(out[i - 1]) && (isSearchOperand(out[i]) || out[i].t === "not")) {
+        out.splice(i, 0, { t: "op", op: "AND" });
+      }
+    }
+    while (out.length && (out[out.length - 1].t === "op" || out[out.length - 1].t === "not")) out.pop();
     return out;
   }
 
@@ -348,7 +359,17 @@
     initSearchClauseState();
     const n = window.searchBoolTokens.length;
     if (index < 0 || index >= n) return;
-    window.searchBoolTokens.splice(index, 1);
+    const tok = window.searchBoolTokens;
+    let start = index;
+    let count = 1;
+    if (isSearchOperand(tok[index])) {
+      // Take the operand's NOT and one neighbouring AND / OR with it, so no dangling
+      // operator is left at the start or between two operators.
+      if (start > 0 && tok[start - 1].t === "not") { start -= 1; count += 1; }
+      if (start > 0 && tok[start - 1].t === "op") { start -= 1; count += 1; }
+      else if (tok[start + count] && tok[start + count].t === "op") count += 1;
+    }
+    tok.splice(start, count);
     setSearchQueryAwaiting(false);
   }
 
