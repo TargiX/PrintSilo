@@ -2816,3 +2816,57 @@ body:has(#preview-dialog[open]) *:not(#preview-dialog):not(#preview-dialog *) {
   isolation: isolate;
   contain: paint;
 }
+
+/* ---------- Accent: the 10% rule ----------
+   --ui-accent marks where you are and the one next step, nothing else.
+   - Fill: only the primary action, one per dialog or panel.
+   - Tint: the current choice in a control (the active view).
+   - Line or text: selection, focus, toggles that are on, the "new" dot.
+   - Never: icons at rest, headings, secondary buttons, decorative borders.
+   At rest no more than three accented things on screen. */
+:root {
+  --ui-accent-ink: #0f1626;
+  --ui-accent-tint: color-mix(in srgb, var(--ui-accent) 20%, var(--ui-surface));
+}
+
+/* Active view: an accent-tinted pill with accent text. */
+.grid-view-selector .view-button.active::before {
+  background: var(--ui-accent-tint) !important;
+  box-shadow: none !important;
+}
+.grid-view-selector .view-button.active {
+  color: color-mix(in srgb, var(--ui-accent) 75%, #ffffff) !important;
+}
+
+/* Primary action in a dialog: the one accent fill. */
+dialog.modal button[type="submit"],
+dialog.modal button[class*="primary"],
+dialog.modal button[class*="save"],
+dialog.modal button[id*="save"],
+dialog.modal button[class*="add-btn"],
+dialog.modal button[class*="toggle-add"],
+.printer-btn-primary,
+.filament-btn-primary,
+.spoolman-btn-primary,
+.parts-stock-btn-primary {
+  background: var(--ui-accent) !important;
+  color: var(--ui-accent-ink) !important;
+  border-color: transparent !important;
+}
+dialog.modal button[type="submit"]:hover,
+dialog.modal button[class*="primary"]:hover,
+dialog.modal button[class*="save"]:hover,
+dialog.modal button[id*="save"]:hover,
+dialog.modal button[class*="add-btn"]:hover,
+dialog.modal button[class*="toggle-add"]:hover,
+.printer-btn-primary:hover,
+.filament-btn-primary:hover,
+.spoolman-btn-primary:hover,
+.parts-stock-btn-primary:hover {
+  background: color-mix(in srgb, var(--ui-accent) 85%, #ffffff) !important;
+}
+dialog.modal button[type="submit"]:disabled,
+dialog.modal button[id*="save"]:disabled {
+  background: var(--ui-raised) !important;
+  color: var(--ui-text-3) !important;
+}
