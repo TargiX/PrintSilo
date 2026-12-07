@@ -2870,3 +2870,27 @@ dialog.modal button[id*="save"]:disabled {
   background: var(--ui-raised) !important;
   color: var(--ui-text-3) !important;
 }
+
+/* Dialog buttons: compact, right-aligned, primary last (macOS order), not two
+   half-width slabs. Upstream gives dialog buttons width: 90%. */
+dialog.modal .dialog-buttons {
+  display: flex !important;
+  justify-content: flex-end !important;
+  align-items: center;
+  gap: 8px !important;
+  margin-top: 20px;
+}
+dialog.modal .dialog-buttons > button {
+  width: auto !important;
+  min-width: 84px;
+  flex: 0 0 auto !important;
+  padding: 7px 16px !important;
+  font-size: 13px !important;
+  line-height: 18px;
+  margin: 0 !important;
+}
+dialog.modal .dialog-buttons > button[type="submit"],
+dialog.modal .dialog-buttons > button[id*="save"],
+dialog.modal .dialog-buttons > button[class*="primary"] {
+  order: 2;
+}
