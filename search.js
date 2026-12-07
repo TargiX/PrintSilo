@@ -1185,7 +1185,7 @@ function toggleFilterControls(enabled) {
     'filetype-select',
     'folder-select',
     'sort-select',
-    // The search field stays live: disabling it mid-typing drops focus and the next keys.
+    'search-filter-input',
     'search-include-notes',
     'filter-search-button',
     'clear-filter-search-button',
@@ -1206,8 +1206,6 @@ function toggleFilterControls(enabled) {
   filterElements.forEach(id => {
     const element = document.getElementById(id);
     if (element) {
-      // Never disable the control the user is working in.
-      if (!enabled && element === document.activeElement) return;
       element.disabled = !enabled;
       // Add visual indication that controls are disabled
       if (enabled) {

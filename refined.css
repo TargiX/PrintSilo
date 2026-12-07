@@ -2901,3 +2901,25 @@ dialog.modal .dialog-buttons > #filament-manager-close {
   background: var(--ui-raised) !important;
   color: var(--ui-text) !important;
 }
+
+/* Search loading: no white sheet and "Loading Models..." over the filters; the grid
+   spinner already says it is working. */
+.sidebar .filter-section.loading::before,
+.sidebar .filter-section.loading::after {
+  content: none !important;
+  display: none !important;
+}
+.sidebar .disabled-during-loading {
+  opacity: 1 !important;
+}
+
+/* Filter status line: "Showing N models" and "No models match" are the same height,
+   so live search does not shift the sidebar when the count drops to zero. */
+#current-filter .filter-count,
+#current-filter .no-results {
+  font-size: 13px !important;
+  line-height: 20px !important;
+  min-height: 20px;
+  margin: 0 0 8px !important;
+  padding: 0 !important;
+}

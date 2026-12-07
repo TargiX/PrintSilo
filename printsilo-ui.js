@@ -5,6 +5,26 @@
 (function () {
   'use strict';
 
+  // Upstream search greys out the whole filter section and disables its controls while a
+  // search runs. That suits a search started with Enter, not one that runs between
+  // keystrokes: the section flickered and the field lost focus mid-word. Live searches
+  // (and anything started while typing in the sidebar) leave the controls alone.
+  let quietSearches = 0;
+  function quietFilterControls() {
+    const original = window.toggleFilterControls;
+    if (typeof original !== 'function' || original.psQuiet) return;
+    const quiet = function (enabled) {
+      if (!enabled) {
+        const active = document.activeElement;
+        const typing = active && active.closest && active.closest('.sidebar') && active.matches('input, select, textarea');
+        if (quietSearches > 0 || typing) return undefined;
+      }
+      return original.apply(this, arguments);
+    };
+    quiet.psQuiet = true;
+    window.toggleFilterControls = quiet;
+  }
+
   // Live search: results follow the text as you type (query-builder.js treats the
   // draft as a temporary clause); Enter still commits it as a query pill.
   function wireLiveSearch() {
@@ -20,10 +40,15 @@
         if (value === lastValue) return;
         lastValue = value;
         if (typeof window.performCombinedSearch === 'function') {
-          window.performCombinedSearch();
+          quietSearches += 1;
+          Promise.resolve()
+            .then(() => window.performCombinedSearch())
+            .catch(() => {})
+            .finally(() => { quietSearches = Math.max(0, quietSearches - 1); });
         }
       }, 220);
     });
+    quietFilterControls();
     // Enter clears the field after committing a pill; keep lastValue in sync.
     input.addEventListener('keypress', (e) => {
       if (e.key === 'Enter') setTimeout(() => { lastValue = input.value.trim(); }, 0);
