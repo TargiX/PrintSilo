@@ -528,7 +528,7 @@ function updateFilterIndicator(count) {
 
         tokens.forEach((tok, i) => {
           if (tok.t === "op") {
-            message += `<span class="filter-pill filter-pill-search-op" data-filter-type="searchToken" data-token-index="${i}">
+            message += `<span class="filter-pill filter-pill-search-op${tok.op === "OR" ? "" : " is-and"}" data-filter-type="searchToken" data-token-index="${i}">
               ${tok.op === "OR" ? "OR" : "AND"}
               <span class="filter-remove" data-filter-type="searchToken" data-token-index="${i}">×</span>
             </span>`;
