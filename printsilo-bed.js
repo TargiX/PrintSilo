@@ -4,8 +4,9 @@
  * - A 3MF from Bambu Studio / OrcaSlicer / PrusaSlicer is shown on the plate(s) it was
  *   saved on, with every object where it was placed (plates laid out the way Bambu Studio
  *   does: a grid, 1.2 bed widths apart).
- * - A printer chosen as the default (one of yours from Printers, or a known model) replaces
- *   the saved bed: each plate's layout is kept and centred on the chosen bed.
+ * - The bed is the Preview's default view (the Print bed button turns it off), on the printer
+ *   chosen as the default: any of yours from Printers, a known model, or a typed-in size.
+ *   It replaces the saved bed: each plate's layout is kept and centred on the chosen bed.
  * - Anything else (STL, OBJ, a rotated pose) sits centred on the bed.
  *
  * Renderer only. Talks to preview.js through window.PreviewSceneApi and the preview:* events,
@@ -16,6 +17,8 @@
 
   const STORE_ON = 'printsilo.previewBed.on';
   const STORE_PRINTER = 'printsilo.previewBed.printer';
+  const STORE_SIZES = 'printsilo.previewBed.sizes'; // { 'p:<id>' | 'custom': [w, d, h] }
+  const DEFAULT_SIZE = [256, 256, 256];
   const PLATE_GAP = 0.2; // Bambu Studio: plates sit 1 + 1/5 bed widths apart
 
   // Bed sizes (mm, width x depth x height) of common printers, for a printer chosen as the
@@ -42,8 +45,10 @@
   ];
 
   const state = {
-    on: readStore(STORE_ON) === '1',
+    // The bed is the Preview's default view; the Print bed button turns it off.
+    on: readStore(STORE_ON) !== '0',
     printer: readStore(STORE_PRINTER) || 'file',
+    sizes: readSizes(),
     myPrinters: [],
     fileBed: null,
     fileBedFor: null,
@@ -60,6 +65,15 @@
   }
   function writeStore(key, value) {
     try { window.localStorage.setItem(key, value); } catch (_) { /* per-viewer convenience */ }
+  }
+
+  function readSizes() {
+    try {
+      const parsed = JSON.parse(readStore(STORE_SIZES) || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) {
+      return {};
+    }
   }
 
   function api() { return window.PreviewSceneApi || null; }
@@ -103,6 +117,29 @@
     };
   }
 
+  function printerLabel(p) {
+    return p.nickname || [p.manufacturer, p.model].filter(Boolean).join(' ') || `Printer ${p.id}`;
+  }
+
+  function myPrinterEntry(p) {
+    return catalogFor(`${p.manufacturer || ''} ${p.model || ''}`);
+  }
+
+  /** Key under which a typed-in bed size is kept for this choice, or null when it has a known size. */
+  function sizeKeyFor(choice) {
+    if (choice === 'u:custom') return 'custom';
+    if (choice && choice.startsWith('p:')) {
+      const printer = state.myPrinters.find((p) => String(p.id) === choice.slice(2));
+      return printer && !myPrinterEntry(printer) ? choice : null;
+    }
+    return null;
+  }
+
+  function sizeFor(key) {
+    const size = state.sizes[key];
+    return Array.isArray(size) && size.length === 3 && size.every((n) => n > 0) ? size : DEFAULT_SIZE;
+  }
+
   function chosenPrinterBed() {
     const choice = state.printer;
     if (!choice || choice === 'file') return null;
@@ -110,11 +147,17 @@
       const entry = CATALOG.find((c) => c.key === choice.slice(2));
       return entry ? bedFromCatalog(entry) : null;
     }
+    if (choice === 'u:custom') {
+      const [w, d, h] = sizeFor('custom');
+      return bedFromCatalog({ name: 'Custom bed', bed: [w, d, h] });
+    }
     if (choice.startsWith('p:')) {
       const printer = state.myPrinters.find((p) => String(p.id) === choice.slice(2));
-      const entry = printer && catalogFor(`${printer.manufacturer || ''} ${printer.model || ''}`);
-      if (!entry) return null;
-      return bedFromCatalog(entry, printer.nickname || entry.name);
+      if (!printer) return null;
+      const entry = myPrinterEntry(printer);
+      if (entry) return bedFromCatalog(entry, printer.nickname || entry.name);
+      const [w, d, h] = sizeFor(choice);
+      return bedFromCatalog({ name: printerLabel(printer), bed: [w, d, h] });
     }
     return null;
   }
@@ -151,7 +194,15 @@
     wrap.className = 'ps-bed-control';
     wrap.innerHTML = `
       <button type="button" id="ps-bed-toggle" class="preview-control-button" aria-pressed="false" title="Show the model on the print bed">${ICON_BED}<span>Print bed</span></button>
-      <select id="ps-bed-printer" class="ps-bed-printer" aria-label="Printer for the print bed" hidden></select>`;
+      <select id="ps-bed-printer" class="ps-bed-printer" aria-label="Default printer for the print bed" title="Default printer: every model opens on its bed" hidden></select>
+      <span id="ps-bed-size" class="ps-bed-size" hidden>
+        <input type="number" min="50" max="2000" step="1" data-axis="0" aria-label="Bed width, mm" title="Width, mm">
+        <span aria-hidden="true">×</span>
+        <input type="number" min="50" max="2000" step="1" data-axis="1" aria-label="Bed depth, mm" title="Depth, mm">
+        <span aria-hidden="true">×</span>
+        <input type="number" min="10" max="2000" step="1" data-axis="2" aria-label="Print height, mm" title="Print height, mm">
+        <span class="ps-bed-unit">mm</span>
+      </span>`;
     if (studio && studio.nextSibling) group.insertBefore(wrap, studio.nextSibling);
     else group.appendChild(wrap);
 
@@ -164,7 +215,26 @@
     wrap.querySelector('#ps-bed-printer').addEventListener('change', (e) => {
       state.printer = e.target.value;
       writeStore(STORE_PRINTER, state.printer);
+      syncControls();
       refresh({ frame: true });
+    });
+    wrap.querySelectorAll('#ps-bed-size input').forEach((input) => {
+      input.addEventListener('change', () => {
+        const key = sizeKeyFor(state.printer);
+        if (!key) return;
+        const size = [...sizeFor(key)];
+        const value = Math.round(Number(input.value));
+        const axis = Number(input.dataset.axis);
+        if (!(value >= Number(input.min) && value <= Number(input.max))) {
+          input.value = size[axis];
+          return;
+        }
+        size[axis] = value;
+        state.sizes[key] = size;
+        writeStore(STORE_SIZES, JSON.stringify(state.sizes));
+        fillPrinterSelect();
+        refresh({ frame: true });
+      });
     });
   }
 
@@ -177,13 +247,17 @@
       ? `As saved (${state.fileBed.printerModel})`
       : `Automatic (${auto.printerModel})`;
     let html = `<option value="file">${esc(fileLabel)}</option>`;
-    const mine = state.myPrinters
-      .map((p) => ({ p, entry: catalogFor(`${p.manufacturer || ''} ${p.model || ''}`) }))
-      .filter((x) => x.entry);
-    if (mine.length) {
+    if (state.myPrinters.length) {
       html += '<optgroup label="My printers">';
-      mine.forEach(({ p, entry }) => {
-        const label = p.nickname && p.nickname !== entry.name ? `${p.nickname} (${entry.name})` : entry.name;
+      state.myPrinters.forEach((p) => {
+        const entry = myPrinterEntry(p);
+        const name = printerLabel(p);
+        let label;
+        if (entry) label = name !== entry.name ? `${name} (${entry.name})` : entry.name;
+        else {
+          const size = state.sizes[`p:${p.id}`];
+          label = size ? `${name} · ${size[0]}×${size[1]}` : `${name} · set bed size`;
+        }
         html += `<option value="p:${esc(p.id)}">${esc(label)}</option>`;
       });
       html += '</optgroup>';
@@ -192,6 +266,8 @@
     CATALOG.forEach((c) => {
       html += `<option value="c:${c.key}">${esc(c.name)} · ${c.bed[0]}×${c.bed[1]}</option>`;
     });
+    const custom = sizeFor('custom');
+    html += `<option value="u:custom">Custom size… · ${custom[0]}×${custom[1]}</option>`;
     html += '</optgroup>';
     select.innerHTML = html;
     const known = [...select.options].some((o) => o.value === state.printer);
@@ -206,6 +282,17 @@
       button.setAttribute('aria-pressed', state.on ? 'true' : 'false');
     }
     if (select) select.hidden = !state.on;
+    const editor = document.getElementById('ps-bed-size');
+    if (editor) {
+      const key = state.on ? sizeKeyFor(state.printer) : null;
+      editor.hidden = !key;
+      if (key) {
+        const size = sizeFor(key);
+        editor.querySelectorAll('input').forEach((input) => {
+          if (document.activeElement !== input) input.value = size[Number(input.dataset.axis)];
+        });
+      }
+    }
   }
 
   function setCaption(text) {
@@ -556,7 +643,7 @@
     state.restQuat = a && a.model ? a.model.quaternion.clone() : null;
     state.fileBedFor = null;
     state.fileBed = null;
-    if (!state.myPrinters.length) await loadMyPrinters();
+    await loadMyPrinters(); // printers added since the last Preview show up too
     fillPrinterSelect();
     syncControls();
     if (state.on) refresh({ frame: true });

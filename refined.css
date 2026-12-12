@@ -3008,3 +3008,28 @@ dialog.modal .dialog-buttons > #filament-manager-close {
   color: var(--ui-text-2);
   font-size: 12px;
 }
+
+/* Print bed: typed-in bed size for a printer PrintSilo does not know */
+#preview-dialog .ps-bed-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-text-2);
+  font-size: 12px;
+}
+#preview-dialog .ps-bed-size[hidden] { display: none; }
+#preview-dialog .ps-bed-size input {
+  width: 52px;
+  height: 30px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 8px;
+  background: var(--ui-surface) !important;
+  color: var(--ui-text) !important;
+  font-size: 12.5px;
+  text-align: center;
+  -moz-appearance: textfield;
+}
+#preview-dialog .ps-bed-size input::-webkit-outer-spin-button,
+#preview-dialog .ps-bed-size input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+#preview-dialog .ps-bed-unit { margin-left: 2px; }
