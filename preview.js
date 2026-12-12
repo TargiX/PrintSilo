@@ -812,6 +812,22 @@ console.log('[Preview] preview.js script loaded');
   }
   window.linearizeFilamentColors = linearizeFilamentColors;
 
+  // Read-only handles for add-ons that draw into the preview (PrintSilo print bed).
+  window.PreviewSceneApi = {
+    get scene() { return previewScene; },
+    get camera() { return previewCamera; },
+    get controls() { return previewControls; },
+    get turntable() { return previewTurntable; },
+    get model() { return previewModel; },
+    get studioObjects() { return [previewRoom, previewFloor, previewGrid].filter(Boolean); },
+    get filePath() { return currentFilePath; }
+  };
+  function notifyPreview(name, detail) {
+    try {
+      window.dispatchEvent(new CustomEvent(`preview:${name}`, { detail: detail || {} }));
+    } catch (_) { /* add-ons must not break the preview */ }
+  }
+
   function hasColorData(object) {
     let hasColor = false;
     object.traverse((child) => {
@@ -1183,6 +1199,7 @@ console.log('[Preview] preview.js script loaded');
     updateModelDimensions(previewModel);
     applyStudioSettings();
     discoverPreviewParts(previewModel);
+    notifyPreview('model', { filePath });
   }
 
   const MAX_BUNDLE_PREVIEW_PARTS = 32;
@@ -1330,6 +1347,7 @@ console.log('[Preview] preview.js script loaded');
     loading.style.display = 'none';
     updatePreviewSlicerButton();
     discoverPreviewParts(previewModel);
+    notifyPreview('model', { filePath: null, bundle: true });
   }
 
   function getPreviewSlicerFilePaths() {
@@ -1832,6 +1850,7 @@ console.log('[Preview] preview.js script loaded');
     model.position.z -= center.z;
     seatModelOnFloor(model, 0);
     previewModelSize.copy(visibleWorldBox(model).getSize(new THREE.Vector3()));
+    notifyPreview('pose');
   }
 
   function sitModelOnPickedFace(hit) {
@@ -2548,6 +2567,7 @@ console.log('[Preview] preview.js script loaded');
       if (previewFloor) previewFloor.position.y = previewFloorY + 0.02;
       if (previewGrid) previewGrid.position.y = previewFloorY + 0.03;
     }
+    notifyPreview('studio');
   }
 
   function updateStudioGroundAndShadows(model) {
@@ -2702,6 +2722,7 @@ console.log('[Preview] preview.js script loaded');
 
   // Cleanup preview scene
   function cleanupPreviewScene() {
+    notifyPreview('closing');
     // Stop animation
     if (previewAnimationId) {
       cancelAnimationFrame(previewAnimationId);

@@ -2977,3 +2977,34 @@ dialog.modal .dialog-buttons > #filament-manager-close {
 #current-filter .filter-pill-logic-connector {
   display: none !important;
 }
+
+/* ---------- 3D Preview: print bed ---------- */
+#preview-dialog .ps-bed-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#preview-dialog #ps-bed-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#preview-dialog #ps-bed-toggle.active {
+  background: var(--ui-accent-tint) !important;
+  color: color-mix(in srgb, var(--ui-accent) 75%, #ffffff) !important;
+}
+#preview-dialog .ps-bed-printer {
+  height: 30px;
+  max-width: 230px;
+  padding: 0 28px 0 10px;
+  border-radius: 8px;
+  border: none;
+  background-color: var(--ui-surface) !important;
+  color: var(--ui-text) !important;
+  font-size: 12.5px;
+}
+#preview-dialog .ps-bed-printer[hidden] { display: none; }
+#preview-dialog .ps-bed-caption {
+  color: var(--ui-text-2);
+  font-size: 12px;
+}

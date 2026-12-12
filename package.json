@@ -213,6 +213,8 @@
       "printsilo-ui.js",
       "brand.js",
       "ask-chatgpt.js",
+      "printsilo-bed.js",
+      "printsilo-bed-main.js",
       "preview-wall.css",
       "thumbnail-progress.css",
       "thumbnail-progress.js",
