@@ -6,7 +6,7 @@ PrintSilo is a desktop library for your 3D printing models: scan folders of STL 
 
 It is a fork of [Printventory](https://github.com/TechJeeper/Printventory) by TechJeeper Designs, with a clean, professional interface for print farms: graphite surfaces, no decorative borders, a single accent for selection and active filters, a compact sidebar led by search, and a List view that reads as one table. PrintSilo tracks upstream Printventory releases, so its features (collections, print queue, filament, MCP server, Server/Docker mode and more) stay current.
 
-PrintSilo does not send usage data and does not check printventory.com for updates. On first launch it copies an existing Printventory library into its own data folder and leaves the original untouched, so both apps can be installed side by side.
+PrintSilo sends only anonymous usage counts, which you can turn off in Settings (see [Usage counts](#usage-counts-printsilo)), and does not check printventory.com for updates. On first launch it copies an existing Printventory library into its own data folder and leaves the original untouched, so both apps can be installed side by side.
 
 ### Credits
 
