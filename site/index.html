@@ -62,6 +62,19 @@
     footer a { color: var(--text-2); text-decoration: none; }
     @media (max-width: 560px) { nav a:not(.gh) { display: none; } .hero { padding-top: 32px; } }
   </style>
+  <!-- Visit counts on stats.phosphene.cc (self-hosted Umami): page views, origin-only referrers and Download clicks. No cookies, no query strings; Do Not Track and Global Privacy Control are respected. -->
+  <script>
+    window.psBeforeSend = function (type, payload) {
+      if (navigator.globalPrivacyControl) return false;
+      payload.url = '/';
+      payload.title = 'PrintSilo';
+      if (payload.referrer) { try { payload.referrer = new URL(payload.referrer).origin; } catch (e) { payload.referrer = ''; } }
+      if (payload.name && payload.name !== 'download' && payload.name !== 'github') return false;
+      delete payload.data;
+      return payload;
+    };
+  </script>
+  <script defer src="https://stats.phosphene.cc/script.js" data-website-id="b2f6ce83-9cec-4531-b805-7f954895a393" data-domains="printsilo.app,www.printsilo.app" data-do-not-track="true" data-exclude-search="true" data-exclude-hash="true" data-before-send="psBeforeSend"></script>
 </head>
 <body>
   <div class="wrap">
@@ -70,7 +83,7 @@
       <nav>
         <a href="#features">Features</a>
         <a href="#credits">Credits</a>
-        <a class="gh" href="https://github.com/TargiX/PrintSilo">GitHub</a>
+        <a class="gh" href="https://github.com/TargiX/PrintSilo" data-umami-event="github">GitHub</a>
       </nav>
     </header>
 
@@ -80,8 +93,8 @@
         <h1>Clean, professional UI<br>for your print farm</h1>
         <p class="lead">Scan your folders of STL and 3MF files and get a fast, organized catalog of everything you have: thumbnails, tags, collections, duplicates and a real print history.</p>
         <div class="cta">
-          <a class="btn primary" href="https://github.com/TargiX/PrintSilo/releases/latest">Download for macOS</a>
-          <a class="btn secondary" href="https://github.com/TargiX/PrintSilo">View on GitHub</a>
+          <a class="btn primary" href="https://github.com/TargiX/PrintSilo/releases/latest" data-umami-event="download">Download for macOS</a>
+          <a class="btn secondary" href="https://github.com/TargiX/PrintSilo" data-umami-event="github">View on GitHub</a>
         </div>
         <p class="note">Open source (MIT). Your library stays on your computer; PrintSilo sends no usage data.</p>
 

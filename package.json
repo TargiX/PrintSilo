@@ -215,6 +215,7 @@
       "ask-chatgpt.js",
       "printsilo-bed.js",
       "printsilo-bed-main.js",
+      "printsilo-analytics.js",
       "preview-wall.css",
       "thumbnail-progress.css",
       "thumbnail-progress.js",

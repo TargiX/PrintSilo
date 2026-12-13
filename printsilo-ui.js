@@ -414,6 +414,42 @@
     apply();
   }
 
+  /** Settings: the switch for anonymous usage counts (printsilo-analytics.js). */
+  function analyticsSetting() {
+    const dialog = document.getElementById('settings-dialog');
+    const buttons = dialog && dialog.querySelector('.dialog-buttons');
+    const invoke = window.electron && window.electron.invoke;
+    if (!buttons || typeof invoke !== 'function' || document.getElementById('ps-usage-counts')) return;
+    const group = document.createElement('div');
+    group.className = 'form-group checkbox-container';
+    group.style.cssText = 'align-items: flex-start; margin-top: 15px;';
+    group.innerHTML = `
+      <input type="checkbox" id="ps-usage-counts">
+      <div>
+        <label for="ps-usage-counts" style="font-weight: bold; margin-bottom: 4px; display: block;">Share anonymous usage counts</label>
+        <div class="setting-description" style="margin-top: 0;">Sends a launch count, the app version and macOS version with a random ID, so we can see how many people use PrintSilo. Never file names, paths or anything from your library.</div>
+      </div>`;
+    buttons.parentNode.insertBefore(group, buttons);
+    const box = group.querySelector('input');
+    const load = async () => {
+      try {
+        const state = await window.electron.invoke('printsilo-analytics-get');
+        box.checked = Boolean(state && state.enabled);
+        box.disabled = Boolean(state && state.forcedOff);
+      } catch (_) {
+        group.hidden = true;
+      }
+    };
+    load();
+    const save = document.getElementById('save-settings');
+    if (save) {
+      save.addEventListener('click', () => {
+        if (!box.disabled) window.electron.invoke('printsilo-analytics-set', box.checked).catch(() => {});
+      });
+    }
+    dialog.addEventListener('close', load); // Cancel puts the switch back
+  }
+
   function init() {
     guardBulkEdits();
     compactMultiEditHead();
@@ -424,6 +460,7 @@
     trimSort();
     wireLiveSearch();
     wireEditableSearchPills();
+    analyticsSetting();
     tidyLabels();
     groupPrintStatusOptions();
     organizeModelDetails();
