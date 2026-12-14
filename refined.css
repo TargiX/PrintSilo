@@ -2994,12 +2994,12 @@ dialog.modal .dialog-buttons > #filament-manager-close {
   color: color-mix(in srgb, var(--ui-accent) 75%, #ffffff) !important;
 }
 #preview-dialog .ps-bed-printer {
-  height: 30px;
+  height: 34px;
   max-width: 230px;
   padding: 0 28px 0 10px;
   border-radius: 8px;
   border: none;
-  background-color: var(--ui-surface) !important;
+  background-color: var(--ui-raised) !important;
   color: var(--ui-text) !important;
   font-size: 12.5px;
 }
@@ -3033,3 +3033,295 @@ dialog.modal .dialog-buttons > #filament-manager-close {
 #preview-dialog .ps-bed-size input::-webkit-outer-spin-button,
 #preview-dialog .ps-bed-size input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 #preview-dialog .ps-bed-unit { margin-left: 2px; }
+
+/* ---------- 3D Preview: graphite ----------
+   The upstream dialog still carried the old navy stage, a 120px glowing ring loader,
+   emoji on every button, a lifted hover, a navy hint bar and an italic amber note.
+   Here it matches the rest: graphite stage, a small quiet spinner, text buttons,
+   Send to Slicer as the one filled action, and muted meta text. */
+#preview-dialog .preview-canvas-container,
+#preview-dialog .preview-canvas-container.image-only-preview {
+  background: var(--ui-bg) !important;
+}
+#preview-dialog .preview-canvas-container.transparent-stage {
+  background-color: var(--ui-bg) !important;
+  background-image:
+    linear-gradient(45deg, var(--ui-thumb) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--ui-thumb) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--ui-thumb) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--ui-thumb) 75%) !important;
+}
+#preview-dialog .preview-loading {
+  background: var(--ui-bg) !important;
+  gap: 14px !important;
+}
+#preview-dialog .preview-loading .loader {
+  width: 28px !important;
+  height: 28px !important;
+  border: 2px solid rgba(255, 255, 255, 0.1) !important;
+  border-top-color: var(--ui-text-2) !important;
+  border-radius: 50% !important;
+  box-shadow: none !important;
+  animation: spin 0.8s linear infinite !important;
+}
+#preview-dialog .preview-loading p {
+  color: var(--ui-text-2) !important;
+  font-size: 13px !important;
+  line-height: 1.5;
+}
+#preview-dialog .modal-fullscreen-icon-btn:hover {
+  background: var(--ui-hover) !important;
+  border-color: transparent !important;
+}
+
+/* Control bar: one compact row of text buttons, meta underneath in muted text. */
+#preview-dialog .preview-controls {
+  padding: 12px 20px !important;
+  gap: 10px !important;
+  background: var(--ui-surface) !important;
+  border-top: 1px solid var(--ui-line) !important;
+}
+#preview-dialog .preview-control-group {
+  gap: 8px !important;
+  flex-wrap: wrap !important;
+}
+#preview-dialog .preview-control-button {
+  height: 34px !important;
+  padding: 0 14px !important;
+  border: none !important;
+  border-radius: 8px !important;
+  background: var(--ui-raised) !important;
+  color: var(--ui-text) !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  transform: none !important;
+  box-shadow: none !important;
+  filter: none !important;
+}
+#preview-dialog .preview-control-button:hover:not(:disabled) {
+  background: var(--ui-hover) !important;
+  transform: none !important;
+}
+#preview-dialog .preview-control-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#preview-send-to-slicer > span:first-child,
+#preview-reset-view > span:first-child,
+#preview-toggle-studio > span:first-child,
+#preview-save-image > span:first-child {
+  display: none !important;
+}
+#preview-dialog #preview-send-to-slicer:not(:disabled) {
+  background: var(--ui-accent) !important;
+  color: var(--ui-accent-ink) !important;
+  font-weight: 600 !important;
+}
+#preview-dialog #preview-send-to-slicer:not(:disabled):hover {
+  background: color-mix(in srgb, var(--ui-accent) 88%, #ffffff) !important;
+}
+#preview-dialog .preview-control-button.active,
+#preview-dialog #ps-bed-toggle.active {
+  background: var(--ui-accent-tint) !important;
+  color: var(--ui-text) !important;
+}
+#preview-dialog .preview-slicer-menu {
+  gap: 2px !important;
+  padding: 4px !important;
+  border: 1px solid var(--ui-line) !important;
+  border-radius: 10px !important;
+  background: var(--ui-raised) !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45) !important;
+  min-width: 200px;
+}
+#preview-dialog .preview-slicer-menu-item {
+  padding: 8px 12px !important;
+  border: none !important;
+  border-radius: 7px !important;
+  background: transparent !important;
+  color: var(--ui-text) !important;
+  font-size: 13px !important;
+}
+#preview-dialog .preview-slicer-menu-item:hover {
+  background: var(--ui-hover) !important;
+}
+#preview-dialog .preview-info {
+  gap: 6px 16px !important;
+  color: var(--ui-text-3) !important;
+  font-size: 12px !important;
+}
+#preview-dialog .preview-info > span,
+#preview-dialog .preview-part-picker > span {
+  color: var(--ui-text-3) !important;
+  font-size: 12px !important;
+}
+#preview-dialog .preview-simplified-note {
+  color: var(--ui-text-3) !important;
+  font-style: normal !important;
+}
+#preview-dialog .preview-part-picker select {
+  height: 28px !important;
+  padding: 0 28px 0 10px !important;
+  border: none !important;
+  border-radius: 7px !important;
+  background-color: var(--ui-raised) !important;
+  color: var(--ui-text) !important;
+  font-size: 12px !important;
+}
+#preview-dialog .preview-instructions {
+  padding: 8px 20px !important;
+  background: var(--ui-surface) !important;
+  border-top: 1px solid var(--ui-line) !important;
+}
+#preview-dialog .preview-instructions p {
+  color: var(--ui-text-3) !important;
+  font-size: 12px !important;
+}
+#preview-dialog .preview-instructions strong {
+  color: var(--ui-text-2) !important;
+  font-weight: 500 !important;
+}
+#preview-dialog .preview-studio-panel {
+  background: var(--ui-sidebar) !important;
+  border-right: 1px solid var(--ui-line) !important;
+}
+
+/* ---------- Preview wall: slicer split button next to Preview ----------
+   [ Bambu Studio | v ] in the same dark pill as Preview: the left half opens the model
+   in the default slicer, the chevron lists every slicer. */
+.file-grid.preview-wall .ps-slicer-split {
+  display: inline-flex;
+  align-items: stretch;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 999px;
+  background: rgba(31, 29, 37, 0.82);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  pointer-events: auto;
+}
+.file-grid.preview-wall .ps-slicer-split[hidden] { display: none !important; }
+.file-grid.preview-wall .ps-slicer-split button {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--ui-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+}
+.file-grid.preview-wall .ps-slicer-split .ps-slicer-main {
+  min-width: 0;
+  max-width: 120px;
+  padding: 5px 9px 5px 14px;
+  border-radius: 999px 0 0 999px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+.file-grid.preview-wall .ps-slicer-split .ps-slicer-more {
+  padding: 0 10px 0 7px;
+  border-radius: 0 999px 999px 0;
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.14);
+  color: var(--ui-text-2);
+}
+.file-grid.preview-wall .ps-slicer-split button:hover,
+.file-grid.preview-wall .ps-slicer-split.is-open .ps-slicer-more {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+.file-grid.preview-wall .ps-slicer-split button:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -2px;
+}
+/* Keep the tile's actions up while its slicer menu is open. */
+.preview-tile:has(.ps-slicer-split.is-open) .preview-tile-actions { display: flex; }
+
+.ps-slicer-menu {
+  position: fixed;
+  z-index: 10000;
+  min-width: 190px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--ui-raised);
+  border: 1px solid var(--ui-line);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+}
+.ps-slicer-menu .ps-slicer-menu-item {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px 7px 8px;
+  border-radius: 7px;
+  color: var(--ui-text);
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ps-slicer-menu .ps-slicer-menu-item:hover,
+.ps-slicer-menu .ps-slicer-menu-item:focus-visible { background: var(--ui-hover); }
+.ps-slicer-menu .ps-slicer-menu-item.is-quiet { color: var(--ui-text-2); }
+.ps-slicer-menu .ps-slicer-check {
+  width: 14px;
+  display: inline-flex;
+  justify-content: center;
+  color: var(--ui-accent);
+}
+.ps-slicer-menu .ps-slicer-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--ui-line);
+}
+
+/* Preview bar: Print bed and the printer list match the other buttons' type. */
+#preview-dialog #ps-bed-toggle,
+#preview-dialog #ps-bed-toggle span { font-size: 13px !important; font-weight: 500 !important; }
+#preview-dialog .ps-bed-printer { font-size: 13px !important; }
+/* Preview and the slicer split share one row on the tile. */
+.file-grid.preview-wall .preview-tile:hover .preview-tile-overlay,
+.file-grid.preview-wall .preview-tile:focus-within .preview-tile-overlay {
+  padding-left: 8px !important;
+  padding-right: 8px !important;
+}
+.file-grid.preview-wall .preview-tile-actions:has(.ps-slicer-split:not([hidden])) {
+  flex-wrap: nowrap !important;
+}
+.file-grid.preview-wall .preview-tile-actions:has(.ps-slicer-split:not([hidden])) .preview-tile-open-btn {
+  padding-left: 12px !important;
+  padding-right: 12px !important;
+}
+.file-grid.preview-wall .ps-slicer-split .ps-slicer-main { max-width: 84px; padding-left: 12px; padding-right: 8px; }
+.file-grid.preview-wall .preview-tile { container-type: inline-size; }
+.file-grid.preview-wall .preview-tile-actions:has(.ps-slicer-split) .preview-tile-open-btn {
+  margin: 0 !important;
+  height: 24px;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  display: inline-flex !important;
+  align-items: center;
+}
+.file-grid.preview-wall .ps-slicer-split { height: 24px; flex-shrink: 0; }
+.file-grid.preview-wall .ps-slicer-split .ps-slicer-main { padding-top: 0; padding-bottom: 0; display: inline-flex; align-items: center; }
+.file-grid.preview-wall .ps-slicer-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-grid.preview-wall .ps-slicer-icon { display: none; flex: 0 0 auto; }
+/* Small tiles: the printer glyph stands in for the slicer name (full name on hover). */
+@container (max-width: 175px) {
+  .file-grid.preview-wall .ps-slicer-icon { display: block; }
+  .file-grid.preview-wall .ps-slicer-label { display: none; }
+  .file-grid.preview-wall .ps-slicer-split .ps-slicer-main { padding: 0 6px 0 10px; }
+  .file-grid.preview-wall .ps-slicer-split .ps-slicer-more { padding: 0 8px 0 5px; }
+}
+/* Smallest tiles: just the printer glyph (opens the default slicer); the full list
+   stays in the right-click menu. */
+@container (max-width: 135px) {
+  .file-grid.preview-wall .preview-tile-actions { gap: 4px !important; }
+  .file-grid.preview-wall .preview-tile-actions:has(.ps-slicer-split) .preview-tile-open-btn { padding: 0 10px !important; }
+  .file-grid.preview-wall .ps-slicer-split .ps-slicer-more { display: none; }
+  .file-grid.preview-wall .ps-slicer-split .ps-slicer-main { padding: 0 9px; border-radius: 999px; }
+}

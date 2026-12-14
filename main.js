@@ -186,11 +186,39 @@ function trimPreview3mfMemoryCache() {
 
 function serializePreview3mfForDisk(json) {
   return JSON.stringify(json, (_key, value) => {
+    if (value instanceof Float32Array) {
+      // 0.1 micron is plenty for a preview and keeps big plates under the cache limit
+      // (Float32 values otherwise print as 17-digit doubles).
+      const out = new Array(value.length);
+      for (let i = 0; i < value.length; i++) out[i] = Math.round(value[i] * 1e4) / 1e4;
+      return out;
+    }
     if (ArrayBuffer.isView(value)) {
       return Array.from(value);
     }
     return value;
   });
+}
+
+// Desktop IPC carries typed arrays as-is (structured clone), which is far cheaper than
+// plain arrays; only server mode's WebSocket JSON needs them converted.
+function preview3mfForTransport(json) {
+  if (isServerMode) return normalizePreview3mfTypedArrays(json);
+  if (!json || !Array.isArray(json.geometries)) return json;
+  const toTyped = (holder, fallback) => {
+    if (!holder || !Array.isArray(holder.array)) return;
+    const Ctor = globalThis[holder.type] || fallback;
+    if (typeof Ctor === 'function' && Ctor.BYTES_PER_ELEMENT) holder.array = new Ctor(holder.array);
+  };
+  for (const geometry of json.geometries) {
+    const data = geometry && geometry.data;
+    if (!data) continue;
+    if (data.attributes) {
+      for (const key of Object.keys(data.attributes)) toTyped(data.attributes[key], Float32Array);
+    }
+    toTyped(data.index, Uint32Array);
+  }
+  return json;
 }
 
 // Typed arrays become { "0": n, "1": n, ... } under JSON.stringify, which
@@ -13147,7 +13175,7 @@ const parse3mfPreviewHandler = async (event, filePath, requestId) => {
   cancelAllPreview3mfWorkers();
 
   // Bump preview cache version when simplification/placement logic changes
-  const cacheKey = fileStat ? `v8|${filePath}|${fileStat.size}|${fileStat.mtimeMs}` : null;
+  const cacheKey = fileStat ? `v9|${filePath}|${fileStat.size}|${fileStat.mtimeMs}` : null;
   const cacheDir = getPreview3mfCacheDir();
   const cacheHash = cacheKey ? crypto.createHash('sha256').update(cacheKey).digest('hex') : null;
   const cachePath = cacheHash ? path.join(cacheDir, `${cacheHash}.json`) : null;
@@ -13160,7 +13188,7 @@ const parse3mfPreviewHandler = async (event, filePath, requestId) => {
     if (shouldCleanup && actualFilePath !== filePath) {
       try { await fs.promises.unlink(actualFilePath); } catch {}
     }
-    return normalizePreview3mfTypedArrays(cached);
+    return preview3mfForTransport(cached);
   }
 
   // Disk cache
@@ -13170,7 +13198,7 @@ const parse3mfPreviewHandler = async (event, filePath, requestId) => {
       const cacheStat = await fs.promises.stat(cachePath);
       if (cacheStat.size <= PREVIEW_3MF_MAX_DISK_CACHE_MB * 1024 * 1024) {
         const cachedJson = await fs.promises.readFile(cachePath, 'utf8');
-        const parsed = normalizePreview3mfTypedArrays(JSON.parse(cachedJson));
+        const parsed = preview3mfForTransport(JSON.parse(cachedJson));
         preview3mfCache.set(cacheKey, parsed);
         trimPreview3mfMemoryCache();
         if (shouldCleanup && actualFilePath !== filePath) {
@@ -13231,7 +13259,7 @@ const parse3mfPreviewHandler = async (event, filePath, requestId) => {
         }
 
         if (cacheKey) {
-          preview3mfCache.set(cacheKey, normalizePreview3mfTypedArrays(json));
+          preview3mfCache.set(cacheKey, json);
           trimPreview3mfMemoryCache();
           if (cachePath) {
             try {
@@ -13246,7 +13274,7 @@ const parse3mfPreviewHandler = async (event, filePath, requestId) => {
           }
         }
 
-        resolve(normalizePreview3mfTypedArrays(json));
+        resolve(preview3mfForTransport(json));
       });
     };
 

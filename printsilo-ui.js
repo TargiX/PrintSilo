@@ -771,3 +771,180 @@
   window.addEventListener('resize', resize);
   window.PrintSiloQuick3D = { open, close };
 })();
+
+/**
+ * Slicer split button on Preview wall tiles, next to Preview:
+ * [ Bambu Studio | v ]. The left half opens the model in the default slicer, the
+ * chevron lists every configured slicer; the one picked becomes the default.
+ * Before this, opening a model meant right-click > Open in Slicer > pick one.
+ */
+(() => {
+  const STORE = 'printsilo.defaultSlicer';
+  const ICON_CHEVRON = '<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const ICON_PRINTER = '<svg class="ps-slicer-icon" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M4 1.5h8V5H4zM2.5 6h11A1.5 1.5 0 0 1 15 7.5V12h-2.5v2.5h-9V12H1V7.5A1.5 1.5 0 0 1 2.5 6zM5 10.5V13h6v-2.5z"/></svg>';
+  const ICON_CHECK = '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 6.2 5 8.6l4.5-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  let slicers = null;
+  let pending = null;
+  let menu = null;
+
+  function readStore() {
+    try { return localStorage.getItem(STORE); } catch (_) { return null; }
+  }
+  function writeStore(value) {
+    try { localStorage.setItem(STORE, value); } catch (_) { /* private mode */ }
+  }
+
+  async function loadSlicers(force) {
+    if (slicers && !force) return slicers;
+    if (pending) return pending;
+    pending = (async () => {
+      let list = [];
+      try {
+        if (typeof window.electron?.getSlicers === 'function') list = await window.electron.getSlicers();
+      } catch (_) { list = []; }
+      if (Array.isArray(list) && list.length === 1 && Array.isArray(list[0])) list = list[0];
+      slicers = (Array.isArray(list) ? list : []).filter((s) => s && s.name && s.path);
+      pending = null;
+      return slicers;
+    })();
+    return pending;
+  }
+
+  function defaultSlicer(list) {
+    const saved = readStore();
+    return list.find((s) => String(s.id) === saved) || list[0] || null;
+  }
+
+  async function send(slicer, filePath) {
+    const filePaths = [filePath];
+    try {
+      if (window._electronBridgeReady && window.PrintventorySlicerProtocol) {
+        window.PrintventorySlicerProtocol.launchFromCommand({ slicerName: slicer.name, slicerPath: slicer.path, filePaths });
+        return;
+      }
+      if (!window.electron?.openFileInSlicer) throw new Error('Open in slicer is not available in this mode.');
+      await window.electron.openFileInSlicer({ filePaths, slicerId: slicer.id, slicerName: slicer.name });
+    } catch (error) {
+      alert(`Could not open in ${slicer.name}:\n${(error && error.message) || error}`);
+    }
+  }
+
+  function closeMenu() {
+    if (!menu) return;
+    menu.remove();
+    menu = null;
+    document.querySelectorAll('.ps-slicer-split.is-open').forEach((el) => el.classList.remove('is-open'));
+  }
+
+  function refreshLabels() {
+    const current = slicers && defaultSlicer(slicers);
+    document.querySelectorAll('.ps-slicer-split').forEach((split) => {
+      split.hidden = !current;
+      const main = split.querySelector('.ps-slicer-main');
+      if (current && main) {
+        // "Bambu Studio" reads as "Bambu" on a tile; one-word names stay whole.
+        main.innerHTML = ICON_PRINTER + '<span class="ps-slicer-label"></span>';
+        main.lastChild.textContent = current.name.split(/\s+/)[0] || current.name;
+        main.title = `Open in ${current.name}`;
+      }
+    });
+  }
+
+  async function openMenu(split, filePath) {
+    if (menu && split.classList.contains('is-open')) { closeMenu(); return; }
+    closeMenu();
+    const list = await loadSlicers(true);
+    refreshLabels();
+    const current = defaultSlicer(list);
+    menu = document.createElement('div');
+    menu.className = 'ps-slicer-menu';
+    menu.setAttribute('role', 'menu');
+    list.forEach((slicer) => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.setAttribute('role', 'menuitem');
+      item.className = 'ps-slicer-menu-item';
+      item.title = slicer.path;
+      item.innerHTML = `<span class="ps-slicer-check">${slicer === current ? ICON_CHECK : ''}</span><span></span>`;
+      item.lastChild.textContent = slicer.name;
+      item.addEventListener('click', (e) => {
+        e.stopPropagation();
+        writeStore(String(slicer.id));
+        closeMenu();
+        refreshLabels();
+        send(slicer, filePath);
+      });
+      menu.appendChild(item);
+    });
+    const sep = document.createElement('div');
+    sep.className = 'ps-slicer-menu-sep';
+    menu.appendChild(sep);
+    const settings = document.createElement('button');
+    settings.type = 'button';
+    settings.setAttribute('role', 'menuitem');
+    settings.className = 'ps-slicer-menu-item is-quiet';
+    settings.innerHTML = '<span class="ps-slicer-check"></span><span>Slicer settings…</span>';
+    settings.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeMenu();
+      if (typeof window.openSlicerSettings === 'function') window.openSlicerSettings();
+      else window.electron?.send?.('open-slicer-settings');
+    });
+    menu.appendChild(settings);
+    document.body.appendChild(menu);
+    split.classList.add('is-open');
+    const r = split.getBoundingClientRect();
+    const w = menu.offsetWidth;
+    const h = menu.offsetHeight;
+    const left = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);
+    const below = r.bottom + 6;
+    menu.style.left = `${left}px`;
+    menu.style.top = `${below + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 6) : below}px`;
+  }
+
+  function attach(card) {
+    const actions = card.querySelector('.preview-tile-actions');
+    if (!actions || !actions.querySelector('.preview-tile-open-btn')) return;
+    const filePath = card.getAttribute('data-filepath') || card.querySelector('[data-filepath]')?.getAttribute('data-filepath') || '';
+    if (card.dataset.psSlicer === filePath && actions.querySelector('.ps-slicer-split')) return;
+    card.dataset.psSlicer = filePath;
+    actions.querySelectorAll('.ps-slicer-split').forEach((el) => el.remove());
+    if (!filePath || filePath.startsWith('url::') || card.classList.contains('parent-model-group')) return;
+    const split = document.createElement('div');
+    split.className = 'ps-slicer-split';
+    split.hidden = true;
+    split.innerHTML = '<button type="button" class="ps-slicer-main"></button><button type="button" class="ps-slicer-more" aria-label="Choose slicer" aria-haspopup="menu" title="Choose slicer">' + ICON_CHEVRON + '</button>';
+    split.querySelectorAll('button').forEach((b) => ['mousedown', 'pointerdown', 'dblclick'].forEach((type) => b.addEventListener(type, (e) => e.stopPropagation())));
+    split.querySelector('.ps-slicer-main').addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenu();
+      const slicer = defaultSlicer(await loadSlicers());
+      if (slicer) send(slicer, filePath);
+    });
+    split.querySelector('.ps-slicer-more').addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openMenu(split, filePath);
+    });
+    actions.appendChild(split);
+    if (slicers) refreshLabels();
+    else loadSlicers().then(refreshLabels);
+  }
+
+  document.addEventListener('pointerover', (e) => {
+    const card = e.target.closest && e.target.closest('.file-grid.preview-wall .file-item');
+    if (card) attach(card);
+  }, { passive: true });
+  document.addEventListener('click', (e) => {
+    if (menu && !e.target.closest('.ps-slicer-menu') && !e.target.closest('.ps-slicer-split.is-open .ps-slicer-more')) closeMenu();
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && menu) { e.stopPropagation(); closeMenu(); }
+  }, true);
+  window.addEventListener('scroll', closeMenu, true);
+  window.addEventListener('resize', closeMenu);
+  // Slicers added or removed in Settings show up the next time the window gets focus.
+  window.addEventListener('focus', () => { slicers = null; });
+  window.PrintSiloSlicer = { loadSlicers, closeMenu };
+})();

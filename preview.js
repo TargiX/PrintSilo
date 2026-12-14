@@ -302,12 +302,12 @@ console.log('[Preview] preview.js script loaded');
       if (data.attributes) {
         for (const key of Object.keys(data.attributes)) {
           const attr = data.attributes[key];
-          if (attr && attr.array != null && !Array.isArray(attr.array)) {
+          if (attr && attr.array != null && !Array.isArray(attr.array) && !ArrayBuffer.isView(attr.array)) {
             attr.array = Object.values(attr.array);
           }
         }
       }
-      if (data.index && data.index.array != null && !Array.isArray(data.index.array)) {
+      if (data.index && data.index.array != null && !Array.isArray(data.index.array) && !ArrayBuffer.isView(data.index.array)) {
         data.index.array = Object.values(data.index.array);
       }
     }

@@ -45,8 +45,23 @@ const MESH_BLOCK_RE = /<(?:\w+:)?mesh\b[^>]*>([\s\S]*?)<\/(?:\w+:)?mesh>/gi;
 const VERTEX_TAG_RE = /<(?:\w+:)?vertex\s[^>]*\/?>/gi;
 const TRIANGLE_TAG_RE = /<(?:\w+:)?triangle\s[^>]*\/?>/gi;
 
+const ATTR_RE_CACHE = new Map();
+
 function attrFromTag(tag, name) {
-  const re = new RegExp(`\\b${name}="([^"]*)"`, 'i');
+  // Fast path for the usual ` name="value"` (one per vertex and triangle, millions per
+  // plate); anything else (tabs, newlines, other case) falls back to a cached regex.
+  const key = ` ${name}="`;
+  const at = tag.indexOf(key);
+  if (at !== -1) {
+    const start = at + key.length;
+    const end = tag.indexOf('"', start);
+    if (end !== -1) return tag.slice(start, end);
+  }
+  let re = ATTR_RE_CACHE.get(name);
+  if (!re) {
+    re = new RegExp(`\\b${name}="([^"]*)"`, 'i');
+    ATTR_RE_CACHE.set(name, re);
+  }
   const m = tag.match(re);
   return m ? m[1] : '0';
 }
@@ -109,12 +124,18 @@ const PAINT_ATTR_RE = /\b(?:paint_color|slic3rpe:mmu_segmentation)="([0-9A-Fa-f]
  * are its state (0b11 = extended, next nibble + 3). Returns the state covering most of
  * the triangle: 0 = unpainted, n = extruder/filament n.
  */
+const PAINT_WEIGHTS = new Float64Array(20);
+const PAINT_STACK = [];
+
 function decodePaintState(hex) {
   if (!hex) return 0;
-  const weights = new Float64Array(20);
+  const weights = PAINT_WEIGHTS;
+  weights.fill(0);
   let pos = hex.length - 1;
   const next = () => (pos >= 0 ? parseInt(hex[pos--], 16) || 0 : 0);
-  const stack = [1];
+  const stack = PAINT_STACK;
+  stack.length = 0;
+  stack.push(1);
   while (stack.length && pos >= 0) {
     const weight = stack.pop();
     const code = next();
@@ -322,6 +343,10 @@ function clusterMesh(positions, indices, cellSize) {
   let out = new Uint32Array(Math.min(indices.length, Math.max(12, Math.floor(triCount * 1.1) * 3)));
   let outLen = 0;
   const seen = new Set();
+  // A numeric key is much cheaper than a string per triangle; it is exact while
+  // newVertCount^3 stays under 2^53 (about 208k cells), which preview budgets keep to.
+  const numericKey = newVertCount < 200000;
+  const nv = newVertCount;
 
   const pushTri = (a, b, c) => {
     if (outLen + 3 > out.length) {
@@ -348,7 +373,7 @@ function clusterMesh(positions, indices, cellSize) {
     if (i0 > i1) { const tmp = i0; i0 = i1; i1 = tmp; }
     if (i1 > i2) { const tmp = i1; i1 = i2; i2 = tmp; }
     if (i0 > i1) { const tmp = i0; i0 = i1; i1 = tmp; }
-    const dupKey = i0 + ',' + i1 + ',' + i2;
+    const dupKey = numericKey ? (i0 * nv + i1) * nv + i2 : i0 + ',' + i1 + ',' + i2;
     if (seen.has(dupKey)) continue;
     seen.add(dupKey);
     pushTri(a, b, c);

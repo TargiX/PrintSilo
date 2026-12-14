@@ -912,6 +912,13 @@ class Simple3MFLoader {
     const parts = [];
     const usedNames = new Map();
     let partIndex = 0;
+    // The triangle budget is for the whole preview, not per part: a plate of 45 parts
+    // under the budget each still added up to 15M triangles and took ages to show.
+    let totalTriangles = 0;
+    for (const part of partBuffers.values()) totalTriangles += part.indices.length / 3;
+    const budgetFor = (triangles) => (totalTriangles <= this.targetTriangles
+      ? this.targetTriangles
+      : Math.max(2000, Math.round(this.targetTriangles * triangles / totalTriangles)));
     for (const part of partBuffers.values()) {
       if (part.positions.length === 0 || part.indices.length === 0) continue;
       partIndex += 1;
@@ -923,7 +930,7 @@ class Simple3MFLoader {
       const indices = part.indices.toArray();
       const filaments = part.filaments ? part.filaments.toArray() : null;
       if (!filaments || filaments.length !== indices.length / 3) {
-        const simplified = simplifyForPreview(positions, indices, this.targetTriangles);
+        const simplified = simplifyForPreview(positions, indices, budgetFor(indices.length / 3));
         parts.push({
           id: part.id,
           name,
@@ -935,12 +942,12 @@ class Simple3MFLoader {
         });
         continue;
       }
-      parts.push({ id: part.id, name, ...this.groupByFilament(positions, indices, filaments) });
+      parts.push({ id: part.id, name, ...this.groupByFilament(positions, indices, filaments, budgetFor(indices.length / 3)) });
     }
     return parts;
   }
 
-  groupByFilament(positions, indices, filaments) {
+  groupByFilament(positions, indices, filaments, targetTriangles = this.targetTriangles) {
     const triangleCount = indices.length / 3;
     const counts = new Map();
     for (let t = 0; t < triangleCount; t++) counts.set(filaments[t], (counts.get(filaments[t]) || 0) + 1);
@@ -953,7 +960,7 @@ class Simple3MFLoader {
       subset.indices[subset.length++] = indices[t * 3 + 2];
     }
     const groups = [];
-    if (triangleCount <= this.targetTriangles) {
+    if (triangleCount <= targetTriangles) {
       const sorted = new Uint32Array(indices.length);
       let start = 0;
       for (const f of order) {
@@ -969,7 +976,7 @@ class Simple3MFLoader {
     let vertexOffset = 0;
     for (const f of order) {
       const subset = subsets.get(f).indices;
-      const share = Math.max(500, Math.round(this.targetTriangles * (subset.length / 3) / triangleCount));
+      const share = Math.max(500, Math.round(targetTriangles * (subset.length / 3) / triangleCount));
       const simplified = simplifyForPreview(positions, subset, share);
       // Unsimplified groups still index the full vertex array; keep only what they use.
       let pos = simplified.positions;
