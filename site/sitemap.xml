@@ -2,9 +2,9 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://printsilo.app/</loc>
-    <lastmod>2026-12-14</lastmod>
-    <image:image><image:loc>https://printsilo.app/screen-detailed.jpg</image:loc></image:image>
-    <image:image><image:loc>https://printsilo.app/screen-preview.jpg</image:loc></image:image>
-    <image:image><image:loc>https://printsilo.app/screen-list.jpg</image:loc></image:image>
+    <lastmod>2026-12-27</lastmod>
+    <image:image><image:loc>https://printsilo.app/app-dino.webp</image:loc></image:image>
+    <image:image><image:loc>https://printsilo.app/app-plates.webp</image:loc></image:image>
+    <image:image><image:loc>https://printsilo.app/og.jpg</image:loc></image:image>
   </url>
 </urlset>
