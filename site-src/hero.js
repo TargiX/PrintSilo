@@ -277,7 +277,7 @@ export async function createHero({ canvas, modelUrl, reduced }) {
     // camera: beside the headline first, then centered on the bed
     const narrow = w / h < 0.95;
     const base = 0.5 + yaw * 0.6 * (1 - focus);
-    const dist = mix(narrow ? 34 : 20.6, narrow ? 20 : 11.4, focus), pitch = mix(0.2, 0.42, focus);
+    const dist = mix(narrow ? 34 : 20.6 * Math.max(1, 1.68 / (w / h)), narrow ? 20 : 11.4, focus), pitch = mix(0.2, 0.42, focus);
     const ty = mix(3.42, 2.72, focus);
     camera.position.set(Math.sin(base) * Math.cos(pitch) * dist, ty + Math.sin(pitch) * dist, Math.cos(base) * Math.cos(pitch) * dist);
     camera.lookAt(0, ty, 0);
