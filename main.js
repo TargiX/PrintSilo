@@ -6,6 +6,7 @@ const PRINTSILO_BRAND = require('./brand');
 PRINTSILO_BRAND.installMain(require('electron'));
 require('./ask-chatgpt').installMain(require('electron'));
 require('./printsilo-bed-main').installMain(require('electron'));
+const printsiloDedupe = require('./printsilo-dedupe-core');
 require('./printsilo-analytics').installMain(require('electron'));
 
 // PrintSilo keeps its own data folder so it can run next to Printventory without
@@ -4935,7 +4936,7 @@ async function calculateFileHash(filePath, options = null) {
     }
 
     const hash = crypto.createHash('md5');
-    const stream = fs.createReadStream(actualFilePath);
+    const stream = fs.createReadStream(actualFilePath, { highWaterMark: printsiloDedupe.READ_CHUNK });
     let settled = false;
 
     const finish = (settle, value) => {
@@ -13618,6 +13619,7 @@ function countModelsNeedingHash({ includeSha256 = false, filters = null } = {}) 
     SELECT COUNT(*) as count FROM models
     WHERE ${hashClause}
       AND filePath NOT LIKE 'url::%'
+      AND ${printsiloDedupe.SIZE_MATE_SQL}
       ${sqlAndFilterConditions(conditions)}
   `).get(...params);
   return row ? row.count : 0;
@@ -13662,7 +13664,9 @@ async function calculateMissingHashesInternal(event, filters = null) {
       FROM models
       WHERE (hash IS NULL OR hash = '' OR LENGTH(hash) = 64)
         AND filePath NOT LIKE 'url::%'
+        AND ${printsiloDedupe.SIZE_MATE_SQL}
         ${sqlAndFilterConditions(filterSql.conditions)}
+      ORDER BY filePath
     `).all(...filterSql.params);
 
     console.log(`Found ${modelsWithMissingHashes.length} models with missing or SHA256 hashes (need MD5)`);
@@ -13680,7 +13684,11 @@ async function calculateMissingHashesInternal(event, filters = null) {
     let skippedCount = 0;
     let firstError = '';
     const updateHash = db.prepare('UPDATE models SET hash = ? WHERE filePath = ?');
+    const tracker = printsiloDedupe.createTracker(modelsWithMissingHashes, cachedPrepare(`
+      SELECT hash FROM models WHERE LENGTH(hash) = 32 ${sqlAndFilterConditions(filterSql.conditions)}
+    `).all(...filterSql.params).map((row) => row.hash));
     const progressPayload = () => ({
+      ...tracker.stats(),
       processed: processedCount,
       total: modelsWithMissingHashes.length,
       success: successCount,
@@ -13692,7 +13700,7 @@ async function calculateMissingHashesInternal(event, filters = null) {
 
     // Process files in parallel with concurrency limit
     // Keep Docker/server concurrency low — high parallelism + thumb renders saturates UNC/CIFS.
-    const concurrencyLimit = isServerMode ? 4 : 50;
+    const concurrencyLimit = printsiloDedupe.READ_CONCURRENCY;
     
     const hashSignal = abortController.signal;
 
@@ -13760,6 +13768,7 @@ async function calculateMissingHashesInternal(event, filters = null) {
 
     const processFile = async (model) => {
       if (hashSignal.aborted) return;
+      let newHash = null;
       try {
         const readablePath = resolveReadableModelPath(model.filePath);
         const existingHash = model.hash && String(model.hash).trim();
@@ -13769,8 +13778,8 @@ async function calculateMissingHashesInternal(event, filters = null) {
           try {
             const hash = await calculateFileHashWithRetry(readablePath);
             updateHash.run(hash, model.filePath);
+            newHash = hash;
             successCount++;
-            console.log(`Hash calculated for: ${model.filePath} (${successCount} succeeded, ${failedCount} failed, ${processedCount + 1}/${modelsWithMissingHashes.length} total)`);
           } catch (hashError) {
             if (isHashAbortError(hashError) || hashSignal.aborted) return;
             if (hasSha256) {
@@ -13793,6 +13802,7 @@ async function calculateMissingHashesInternal(event, filters = null) {
 
         if (hashSignal.aborted) return;
         processedCount++;
+        tracker.done(model, newHash);
         emitHashGenerationProgress(event, progressPayload());
       } catch (error) {
         if (isHashAbortError(error) || hashSignal.aborted) return;
@@ -13804,15 +13814,8 @@ async function calculateMissingHashesInternal(event, filters = null) {
       }
     };
 
-    // Process files in parallel batches. A cancel stops new batches and aborts in-flight reads.
-    for (let i = 0; i < modelsWithMissingHashes.length; i += concurrencyLimit) {
-      if (hashSignal.aborted) {
-        cancelled = true;
-        break;
-      }
-      const batch = modelsWithMissingHashes.slice(i, i + concurrencyLimit);
-      await Promise.all(batch.map(processFile));
-    }
+    // A cancel stops new files and aborts in-flight reads.
+    await printsiloDedupe.runPool(modelsWithMissingHashes, concurrencyLimit, processFile, () => hashSignal.aborted);
     if (hashSignal.aborted) cancelled = true;
 
     if (cancelled) {
@@ -13828,6 +13831,8 @@ async function calculateMissingHashesInternal(event, filters = null) {
       total: modelsWithMissingHashes.length,
       processed: processedCount,
       cancelled,
+      duplicates: tracker.stats().duplicates,
+      duplicateBytes: tracker.stats().duplicateBytes,
       firstError: cancelled ? undefined : (firstError || undefined)
     };
     emitHashGenerationComplete(event, completePayload);

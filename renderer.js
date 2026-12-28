@@ -6066,6 +6066,10 @@ function notifyHashGenerationFailures(result) {
 
 function finishHashProgressDialog(progressDialog, { reloadDuplicates = false } = {}) {
   if (!progressDialog) return;
+  if (window.PrintSiloDedupe?.finishedInBackground(progressDialog)) {
+    isHashDialogShowing = false;
+    return;
+  }
   // Completion can close this dialog before the progress listener asks to
   // open De-Dup. A later reload request still has to run.
   if (progressDialog.dataset.closed === '1') {
@@ -6218,6 +6222,8 @@ function onDedupScopeChange() {
 // Add or update the loadDuplicateFiles function
 // refreshOnly: when true, only refresh duplicate-groups content and do not call showModal() (dialog stays open)
 async function loadDuplicateFiles(skipHashCheck = false, refreshOnly = false) {
+  // PrintSilo: a search running in the background comes back instead of a second dialog.
+  if (!skipHashCheck && window.PrintSiloDedupe?.reopen()) return;
   try {
     const serverMode = await window.electron.isServerMode().catch(() => false);
     const scopeFilters = getDedupScopeFilters();
@@ -6310,7 +6316,8 @@ async function loadDuplicateFiles(skipHashCheck = false, refreshOnly = false) {
         // In both server mode and normal mode, ask the user if they want to generate hashes
         // and show the progress bar
         isHashDialogShowing = true; // Set flag before showing dialog
-        const response = await window.electron.showMessage(
+        // PrintSilo: the progress dialog explains itself and stops at any moment, no question first.
+        const response = window.PrintSiloDedupe ? 'Yes' : await window.electron.showMessage(
           'Generate File Hashes',
           `${modelsWithoutHashCount} models${scopeFilters ? ' in the current view' : ''} don't have file hashes which are needed for de-duplication. Would you like to generate the hashes now?`,
           ['Yes', 'No']

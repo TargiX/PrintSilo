@@ -211,6 +211,8 @@
       "theme.css",
       "refined.css",
       "printsilo-ui.js",
+      "printsilo-dedupe.js",
+      "printsilo-dedupe-core.js",
       "brand.js",
       "ask-chatgpt.js",
       "printsilo-bed.js",

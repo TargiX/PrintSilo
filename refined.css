@@ -3325,3 +3325,141 @@ dialog.modal .dialog-buttons > #filament-manager-close {
   .file-grid.preview-wall .ps-slicer-split .ps-slicer-more { display: none; }
   .file-grid.preview-wall .ps-slicer-split .ps-slicer-main { padding: 0 9px; border-radius: 999px; }
 }
+
+/* ---------- Duplicate search progress (printsilo-dedupe.js) ---------- */
+dialog.progress-dialog.ps-dedupe {
+  width: min(520px, calc(100vw - 48px));
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 26px 28px 22px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  border: 1px solid var(--ui-line);
+  border-radius: 16px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
+  outline: none;
+}
+.ps-dedupe > h3,
+.ps-dedupe > p,
+.ps-dedupe > .progress-container {
+  display: none;
+}
+.ps-dedupe-top,
+.ps-dedupe-facts {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  font-size: 13px;
+  color: var(--ui-text-2);
+  font-variant-numeric: tabular-nums;
+}
+.progress-dialog.ps-dedupe .ps-dedupe-top h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--ui-text);
+}
+.ps-dedupe-percent {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  margin: 18px 0 14px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.ps-dedupe-percent b {
+  font-size: 64px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+.ps-dedupe-percent i {
+  font-size: 24px;
+  font-style: normal;
+  color: var(--ui-text-3);
+}
+.ps-dedupe-bar {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 56px;
+  margin-bottom: 14px;
+}
+.ps-dedupe-bar span {
+  --h: 0.12;
+  flex: 1;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ui-hover);
+  clip-path: inset(calc(100% - var(--h) * 100%) 0 0 0 round 2px);
+  transition: clip-path 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.3s ease;
+}
+.ps-dedupe-bar .is-done {
+  background: color-mix(in srgb, var(--ui-accent) 60%, var(--ui-surface));
+}
+.ps-dedupe-bar .is-done:not(.has-found) {
+  --h: 0.2;
+}
+.ps-dedupe-bar .has-found {
+  background: var(--ui-accent);
+}
+.ps-dedupe-bar .is-head {
+  background: var(--ui-text);
+  animation: ps-dedupe-head 1.2s ease-in-out infinite alternate;
+}
+.ps-dedupe-bar .is-head:not(.has-found) {
+  --h: 0.3;
+}
+@keyframes ps-dedupe-head {
+  to { opacity: 0.45; }
+}
+.ps-dedupe-found.has-found {
+  color: var(--ui-text);
+  font-weight: 600;
+}
+.progress-dialog.ps-dedupe .hash-progress-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 24px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.progress-dialog.ps-dedupe .hash-progress-actions button {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+  height: 36px;
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--ui-raised);
+  color: var(--ui-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+.progress-dialog.ps-dedupe .hash-progress-actions button:hover {
+  background: var(--ui-hover);
+}
+.progress-dialog.ps-dedupe .hash-progress-actions .ps-dedupe-background {
+  background: var(--ui-text);
+  color: var(--ui-bg);
+}
+.progress-dialog.ps-dedupe .hash-progress-actions .ps-dedupe-background:hover {
+  background: #fff;
+}
+.progress-dialog.ps-dedupe .hash-progress-actions button:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+.sidebar .sidebar-tools .icon-button.ps-dedupe-running {
+  color: var(--ui-accent);
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ps-dedupe-bar span { transition: none; }
+  .ps-dedupe-bar .is-head { animation: none; }
+}
