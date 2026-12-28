@@ -65,6 +65,9 @@
     const LIVE_SEARCH_MIN = 2;
     let timer = null;
     let lastValue = input.value.trim();
+    // The clear button, "Show all" and Enter empty the field without an input event, and
+    // the wall has changed since: typing the same word again must search again.
+    input.addEventListener('beforeinput', () => { if (!input.value.trim()) lastValue = ''; });
     input.addEventListener('input', () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
