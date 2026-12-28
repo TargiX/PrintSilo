@@ -145,10 +145,208 @@
     }
   };
 
+  Object.assign(window.PrintSiloDedupe, resultsWindow());
+
   new MutationObserver((changes) => {
     for (const change of changes) for (const node of change.addedNodes) {
       if (node.nodeName === 'DIALOG' && node.querySelector('#hash-progress')) { last = null; samples = []; dress(node); }
     }
   }).observe(document.body, { childList: true });
   if (window.electron && window.electron.onHashGenerationProgress) window.electron.onHashGenerationProgress(onProgress);
+
+  /**
+   * The results window: title and totals, one action ("Select extra copies"), the list, and
+   * a footer that says what will happen. Rarely used controls sit under Options. The
+   * original controls are moved, not replaced, so renderer.js keeps working with them.
+   */
+  function resultsWindow() {
+    const $ = (s) => document.querySelector(`#dedup-dialog ${s}`);
+    const make = (tag, className, text) => {
+      const el = document.createElement(tag);
+      if (className) el.className = className;
+      if (text) el.textContent = text;
+      return el;
+    };
+    let sizes = null;      // path -> size, for the current list
+    let sizesFor = null;
+
+    function build() {
+      const dialog = document.getElementById('dedup-dialog');
+      if (!dialog || dialog.dataset.psBuilt) return;
+      dialog.dataset.psBuilt = '1';
+      const form = dialog.querySelector('form');
+      const old = $('.dedup-header');
+      const list = $('.duplicate-groups');
+
+      const head = make('div', 'ps-dd-head');
+      const titles = make('div', 'ps-dd-titles');
+      titles.append(make('h3', '', 'Duplicates'), make('p', 'ps-dd-total'));
+      const close = make('button', 'ps-dd-close', '×');
+      close.type = 'button';
+      close.setAttribute('aria-label', 'Close');
+      close.addEventListener('click', () => dialog.close());
+
+      const easy = $('#dedup-easy-button');
+      easy.textContent = 'Select extra copies';
+      easy.title = 'Keeps one copy of each model and selects the rest';
+      const options = make('details', 'ps-dd-options');
+      const panel = make('div', 'ps-dd-panel');
+      options.append(make('summary', '', 'Options'), panel);
+
+      const row = (title, ...nodes) => {
+        const box = make('div', 'ps-dd-row');
+        box.append(make('span', 'ps-dd-label', title), ...nodes.filter(Boolean));
+        panel.append(box);
+        return box;
+      };
+      const input = $('#dedup-preferred-directory-input');
+      input.placeholder = 'Any folder';
+      $('#dedup-preferred-clear').textContent = 'Clear';
+      row('Keep the copy in', $('.dedup-preferred-row'));
+      const scope = row('Look in', ...document.querySelectorAll('#dedup-dialog .dedup-scope-option'));
+      scope.id = 'ps-dd-scope';
+      const near = $('#near-dup-run');
+      near.textContent = 'Find similar shapes';
+      row('Similar shapes', $('#near-dup-threshold'), $('#near-dup-threshold-label'), near);
+      const show = $('.dedup-show-ignored-label');
+      const zip = $('#include-zip-container');
+      show.lastChild.textContent = ' Show models marked as not duplicates';
+      zip.querySelector('span').textContent = 'Include copies inside ZIPs';
+      panel.append(show, zip);
+
+      head.append(titles, options, easy, $('#dedup-fullscreen-toggle'), close);
+
+      const footer = make('div', 'dialog-buttons ps-dd-footer');
+      const clear = $('#dedup-clear-button');
+      clear.textContent = 'Clear selection';
+      footer.append(make('span', 'ps-dd-selected'), clear, $('#delete-selected'));
+
+      // Everything renderer.js still looks up by id stays in the page, out of sight.
+      const kept = make('div');
+      kept.hidden = true;
+      kept.append(old);
+      form.prepend(head);
+      form.append(footer, kept);
+      list.removeAttribute('style');
+
+      document.addEventListener('click', (e) => { if (options.open && !options.contains(e.target)) options.open = false; });
+      dialog.addEventListener('close', () => { options.open = false; });
+      // renderer.js swaps the delete button and resets its text; put ours back.
+      new MutationObserver(() => {
+        const button = $('#delete-selected');
+        if (button && button.textContent === 'Delete Selected') selection(window._dedupVirtualState);
+      }).observe(footer, { childList: true, subtree: true, characterData: true });
+      selection(null);
+    }
+
+    function measure(state) {
+      if (sizesFor === state.groups) return;
+      sizesFor = state.groups;
+      sizes = new Map();
+      let extra = 0;
+      let files = 0;
+      for (const group of state.groups) {
+        group.files.forEach((file, i) => {
+          sizes.set(file.filePath, Number(file.size) || 0);
+          if (i) { extra += Number(file.size) || 0; files += 1; }
+        });
+      }
+      const freed = document.getElementById('dedup-space-saved-bytes')?.textContent || '';
+      $('.ps-dd-total').textContent = `${plural(files, 'extra copy').replace('copys', 'copies')}, ${bytes(extra)}`
+        + (/^0\b/.test(freed) || !freed ? '' : `. ${freed} freed so far`);
+    }
+
+    /** Called by renderer.js whenever the list or the selection changes. */
+    function selection(state) {
+      build();
+      const total = $('.ps-dd-total');
+      const button = $('#delete-selected');
+      if (!total || !button) return;
+      const groups = state && state.groups;
+      if (groups && groups.length) measure(state); else { total.textContent = ''; sizesFor = null; }
+      const paths = (state && state.selectedPaths) || new Set();
+      let size = 0;
+      for (const path of paths) size += (sizes && sizes.get(path)) || 0;
+      $('.ps-dd-selected').textContent = paths.size ? `${number(paths.size)} selected, ${bytes(size)}` : '';
+      button.textContent = paths.size ? `Move ${number(paths.size)} to Trash` : 'Move to Trash';
+      button.disabled = !paths.size;
+      $('#dedup-clear-button').hidden = !paths.size;
+      $('#dedup-easy-button').hidden = !(groups && groups.length);
+      const current = document.getElementById('dedup-scope-current');
+      const scope = document.getElementById('ps-dd-scope');
+      if (scope) scope.hidden = !current || current.disabled;
+    }
+
+    /** Text of the confirmation; the one thing worth warning about is a model with no copy left. */
+    function confirmText(count) {
+      const state = window._dedupVirtualState;
+      const emptied = ((state && state.groups) || []).filter((g) => g.files.every((f) => state.selectedPaths.has(f.filePath))).length;
+      const warning = emptied
+        ? `Careful: every copy is selected for ${plural(emptied, 'model')}, so none will be left.`
+        : 'One copy of each model stays.';
+      return `Move ${plural(count, 'file')} to the Trash?\n${warning}\nOn a disk without a Trash, files are deleted for good.`;
+    }
+
+    const split = (filePath) => {
+      const parts = String(filePath).split(/[\\/]+|::/).filter(Boolean);
+      return { name: parts.pop() || filePath, folder: parts.slice(-3).join(' / ') };
+    };
+
+    /** One model: picture, name, and a line per copy with its folder. */
+    function group(data, selected) {
+      const el = make('div', `duplicate-group${data.ignored ? ' ignored-dedup-group' : ''}`);
+      el.dataset.hash = data.hash || '';
+      const preview = make('div', 'duplicate-preview');
+      const files = make('div', 'duplicate-files');
+      const names = data.files.map((f) => split(f.filePath));
+      const sameName = names.every((n) => n.name === names[0].name);
+
+      const head = make('div', 'duplicate-header');
+      const title = make('span', 'ps-dd-name', names[0].name);
+      title.title = names[0].name;
+      const mark = make('button', 'ps-dd-mark', data.ignored ? 'Undo: count as duplicates' : 'Not a duplicate');
+      mark.type = 'button';
+      mark.addEventListener('click', () => {
+        window._dedupActiveHash = data.hash || '';
+        document.getElementById(data.ignored ? 'dedup-undo-not-duplicate' : 'dedup-not-duplicate').click();
+      });
+      head.append(title, make('span', 'ps-dd-meta', `${data.files.length} copies, ${formatSize(data.files[0].size)} each`), mark);
+      files.append(head);
+
+      const rows = data.files.map((file, i) => {
+        const zipped = file.filePath.includes('::');
+        const row = make('label', `duplicate-file${zipped ? ' zip-entry' : ''}`);
+        const box = make('input');
+        box.type = 'checkbox';
+        box.setAttribute('data-filepath', file.filePath);
+        box.disabled = zipped;
+        box.checked = !zipped && selected.has(file.filePath);
+        const path = make('span', 'duplicate-file-path', (sameName ? '' : `${names[i].name}  in  `) + names[i].folder);
+        path.title = file.filePath;
+        const state = make('span', 'ps-dd-state');
+        row.append(box, path, state);
+        box.addEventListener('change', () => {
+          if (box.checked) selected.add(file.filePath); else selected.delete(file.filePath);
+          paint();
+          if (window._dedupVirtualState) selection(window._dedupVirtualState);
+        });
+        files.append(row);
+        return { row, box, state, zipped };
+      });
+      function paint() {
+        const any = rows.some((r) => r.box.checked);
+        rows.forEach((r) => {
+          r.row.classList.toggle('is-selected', r.box.checked);
+          r.state.textContent = r.zipped ? 'In a ZIP, stays' : r.box.checked ? 'To Trash' : any ? 'Keep' : '';
+        });
+      }
+      paint();
+      el.append(preview, files);
+      return { groupEl: el, preview, filePath: data.files[0] && data.files[0].filePath };
+    }
+    const formatSize = (n) => (Number(n) >= 1e6 ? bytes(Number(n)) : `${Math.max(1, Math.round((Number(n) || 0) / 1e3))} KB`);
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build); else build();
+    return { group, selection, confirmText };
+  }
 })();

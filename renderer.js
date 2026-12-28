@@ -5545,8 +5545,8 @@ if (window._electronPendingEvents['thumbnail-job-error']) {
 let isDeletingDuplicates = false;
 
 const DEDUP_PREVIEW_CONCURRENCY = 4;
-/** Fixed row height matches .duplicate-group (150px preview + padding/border). */
-const DEDUP_ITEM_HEIGHT = 171;
+/** Fixed row height matches .duplicate-group in refined.css (PrintSilo: 108px content + 24px padding). */
+const DEDUP_ITEM_HEIGHT = 132;
 const DEDUP_OVERSCAN = 6;
 
 /** Normalize IPC payload: annotated hash map, array form, or legacy hash→files object. */
@@ -5622,6 +5622,7 @@ function loadDuplicatePreviewsInBackground(tasks, generation) {
 }
 
 function createDuplicateGroupElement(group, selectedPaths) {
+  if (window.PrintSiloDedupe?.group) return window.PrintSiloDedupe.group(group, selectedPaths);
   const groupEl = document.createElement('div');
   groupEl.className = 'duplicate-group' + (group.ignored ? ' ignored-dedup-group' : '');
   groupEl.dataset.hash = group.hash || '';
@@ -5877,6 +5878,7 @@ async function refreshDedupSpaceSaved() {
 
 function updateDedupSelectionCount() {
   const state = window._dedupVirtualState;
+  window.PrintSiloDedupe?.selection(state);
   if (!state) return;
   const countEl = state.container?.querySelector('.dedup-virtual-summary .dedup-selection-count');
   if (countEl) {
@@ -21096,7 +21098,7 @@ async function handleDeleteSelected() {
   try {
     const confirm = await window.electron.showMessage(
       'Confirm Delete',
-      `Are you sure you want to DELETE ${selectedFiles.length} files?\nThis cannot be undone!\n\nFiles:\n${fileList}${moreFiles}`,
+      `${window.PrintSiloDedupe?.confirmText(selectedFiles.length) || `Are you sure you want to DELETE ${selectedFiles.length} files?\nThis cannot be undone!`}\n\nFiles:\n${fileList}${moreFiles}`,
       ['Yes', 'No']
     );
     if (confirm !== 'Yes') return;

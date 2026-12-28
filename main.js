@@ -4137,7 +4137,7 @@ function initializeDefaultSettings() {
       { key: 'ClientId', value: crypto.randomUUID() }, // Generate a unique client ID
       { key: 'currentVersion', value: version }, // Use imported version from package.json
       { key: 'versionCheckPerformedOnStartup', value: 'false' }, // New setting for version check tracking
-      { key: 'enableZipArchives', value: '0' }, // ZIP archive support disabled by default
+      { key: 'enableZipArchives', value: PRINTSILO_FORK ? '1' : '0' }, // PrintSilo looks inside ZIPs on new installs
       { key: 'scanAdditionalFileTypes', value: '[]' }, // JSON array of catalog ids for additional scan types (e.g. ["obj","step"])
       { key: 'scanExcludeFolders', value: '' }, // Extra folder names to skip while scanning, one per line
       { key: 'stlHomeDirectories', value: '[]' }, // JSON array of directories scanned as STL Home
