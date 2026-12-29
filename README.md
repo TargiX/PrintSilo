@@ -1093,6 +1093,8 @@ PrintSilo keeps your library, settings and model files on your own computer or s
 - **Ask ChatGPT:** only when you use it, PrintSilo copies the model file to the clipboard and opens ChatGPT. Nothing is sent until you paste the file there.
 - **Services you connect:** printers, Spoolman, slicers and other integrations are contacted only at the addresses you set.
 
+Questions: [open an issue](https://github.com/TargiX/PrintSilo/issues).
+
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE.txt](LICENSE.txt) file for details.
@@ -1100,9 +1102,8 @@ This project is licensed under the MIT License - see the [LICENSE.txt](LICENSE.t
 ## Support
 
 If you encounter any issues or have questions:
-- File an issue on the GitHub repository
+- [Open an issue](https://github.com/TargiX/PrintSilo/issues) with your system, your slicer and the PrintSilo version
 - Check the [GUIDE.md](GUIDE.md) for detailed usage instructions
-- Join the Discord community (mentioned in the application)
 
 ## Author
 
