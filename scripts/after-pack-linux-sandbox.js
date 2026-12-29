@@ -32,9 +32,25 @@ function copySupportWebhook(context) {
   }
 }
 
+/**
+ * Chromium looks for its sandbox before main.js runs, so a switch set there comes too late
+ * and Ubuntu 23.10+ stops the app with "No usable sandbox". Only the menu entry passes
+ * --no-sandbox; a double-clicked AppImage or a terminal start does not. The program becomes
+ * a short script that always passes it, next to the real binary with a .bin suffix.
+ */
+function wrapLinuxBinary(appOutDir, name) {
+  const program = path.join(appOutDir, name);
+  const binary = `${program}.bin`;
+  if (fs.existsSync(binary)) return;
+  fs.renameSync(program, binary);
+  fs.writeFileSync(program, `#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/${name}.bin" --no-sandbox "$@"\n`, { mode: 0o755 });
+  console.log(`[afterPack] ${name} now starts ${name}.bin --no-sandbox`);
+}
+
 module.exports = async function afterPackLinuxSandbox(context) {
   copySupportWebhook(context);
   if (!context || context.electronPlatformName !== 'linux') return;
+  wrapLinuxBinary(context.appOutDir, context.packager.executableName);
   const sandboxPath = path.join(context.appOutDir, 'chrome-sandbox');
   try {
     if (fs.existsSync(sandboxPath)) {
@@ -45,3 +61,4 @@ module.exports = async function afterPackLinuxSandbox(context) {
     console.warn('[afterPack] Could not remove chrome-sandbox:', error.message);
   }
 };
+module.exports.wrapLinuxBinary = wrapLinuxBinary;

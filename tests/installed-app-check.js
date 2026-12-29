@@ -59,7 +59,7 @@ async function launch({ scan, env = {}, args = [] }) {
   const fullEnv = { ...process.env, PRINTSILO_NO_ANALYTICS: '1', PRINTVENTORY_TEST_SCAN_PATH: scan, ...env };
   delete fullEnv.ELECTRON_RUN_AS_NODE;
   // The runner has no graphics card; a real PC does not need this switch.
-  const app = await electron.launch({ executablePath: exe, args: ['--enable-unsafe-swiftshader', ...(process.env.CHECK_ARGS || '').split(' ').filter(Boolean), ...args], env: fullEnv, timeout: 60000 });
+  const app = await electron.launch({ executablePath: exe, args: ['--enable-unsafe-swiftshader', ...args], env: fullEnv, timeout: 60000 });
   app.process().stdout.on('data', (d) => fs.appendFileSync(path.join(SHOTS, `${step}.log`), d));
   app.process().stderr.on('data', (d) => fs.appendFileSync(path.join(SHOTS, `${step}.log`), d));
   const page = await app.firstWindow();

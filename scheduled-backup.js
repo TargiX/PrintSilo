@@ -225,9 +225,12 @@ async function syncLaunchAgent({ enable, frequency, time, exePath, agentsDir, ui
   if (domain) await exec('launchctl', ['bootstrap', domain, plistPath(LAUNCH_AGENT_LABEL)]);
 }
 
-/** The program to start later. An AppImage runs from a mount that is gone once the app quits. */
+/**
+ * The program to start later: the AppImage file, because its mount is gone once the app quits,
+ * or the start script beside the installed binary (scripts/after-pack-linux-sandbox.js).
+ */
 function linuxExePath(env, execPath) {
-  return (env && env.APPIMAGE) || execPath;
+  return (env && env.APPIMAGE) || String(execPath).replace(/\.bin$/, '');
 }
 
 function systemdExecPath(exePath) {

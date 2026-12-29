@@ -77,7 +77,7 @@ test('the Windows backup task is not the one Printventory uses', () => {
 test('Linux: own backup unit, started from the AppImage file and not from its mount', () => {
   assert.strictEqual(scheduledBackup.SYSTEMD_UNIT_NAME, 'printsilo-backup');
   assert.strictEqual(scheduledBackup.linuxExePath({ APPIMAGE: '/home/a/PrintSilo.AppImage' }, '/tmp/.mount_x/printsilo'), '/home/a/PrintSilo.AppImage');
-  assert.strictEqual(scheduledBackup.linuxExePath({}, '/opt/PrintSilo/printsilo'), '/opt/PrintSilo/printsilo');
+  assert.strictEqual(scheduledBackup.linuxExePath({}, '/opt/PrintSilo/printsilo.bin'), '/opt/PrintSilo/printsilo');
 });
 
 test('a slicer does not inherit paths into the AppImage mount', () => {
@@ -95,4 +95,15 @@ test('Linux: finds AppImages lying in the home folders, and Flatpaks', () => {
   const names = detectInstalledSlicers({ platform: 'linux', home, env: {}, scanRoots: [] }).map((s) => s.name);
   assert.ok(names.includes('Bambu Studio') && names.includes('OrcaSlicer'), names.join());
   fs.rmSync(home, { recursive: true });
+});
+
+test('Linux: the program passes --no-sandbox and keeps arguments, also through a link', { skip: process.platform === 'win32' }, () => {
+  const { wrapLinuxBinary } = require('../scripts/after-pack-linux-sandbox');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'printsilo wrap-'));
+  fs.writeFileSync(path.join(dir, 'printsilo'), '#!/bin/sh\nprintf "%s|" "$@"\n', { mode: 0o755 });
+  wrapLinuxBinary(dir, 'printsilo');
+  fs.symlinkSync(path.join(dir, 'printsilo'), path.join(dir, 'link'));
+  const out = require('child_process').execFileSync(path.join(dir, 'link'), ['a b', '--x'], { encoding: 'utf8' });
+  assert.strictEqual(out, '--no-sandbox|a b|--x|');
+  fs.rmSync(dir, { recursive: true });
 });

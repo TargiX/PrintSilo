@@ -84,7 +84,7 @@ jobs:
         run: |
           sudo apt-get install -yq ./dist/*.deb
           grep -H '^Exec' /usr/share/applications/printsilo.desktop
-          CHECK_ARGS=--no-sandbox xvfb-run -a -s '-screen 0 1440x900x24' node tests/installed-app-check.js again /opt/PrintSilo/printsilo
+          xvfb-run -a -s '-screen 0 1440x900x24' node tests/installed-app-check.js again /opt/PrintSilo/printsilo
       - uses: actions/upload-artifact@v4
         if: always()
         with:
