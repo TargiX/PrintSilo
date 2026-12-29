@@ -2,21 +2,47 @@
 # and saves a picture of every page. For a throwaway Windows (build-windows.yml).
 param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Shots)
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
-$Element = [System.Windows.Automation.AutomationElement]
-$Scope = [System.Windows.Automation.TreeScope]
-$Type = [System.Windows.Automation.ControlType]
-New-Item -ItemType Directory -Force $Shots | Out-Null
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @'
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public class Win {
+  delegate bool Each(IntPtr w, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr w, Each f, IntPtr p);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint pid);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
+  [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr w);
+  [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr w);
+  [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr w);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr w, int m, IntPtr a, StringBuilder s);
+  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr w, int m, IntPtr a, IntPtr b);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr w, int m, IntPtr a, IntPtr b);
 
-function Get-Controls($window, $type) {
-  $is = New-Object System.Windows.Automation.PropertyCondition($Element::ControlTypeProperty, $type)
-  @($window.FindAll($Scope::Descendants, $is) | Where-Object { $_.Current.IsEnabled -and -not $_.Current.IsOffscreen })
+  // Buttons and boxes a person could click now, by their text.
+  public static Dictionary<string, IntPtr> Buttons(int pid) {
+    var found = new Dictionary<string, IntPtr>();
+    EnumWindows((top, _) => {
+      uint owner; GetWindowThreadProcessId(top, out owner);
+      if (owner != pid || !IsWindowVisible(top)) return true;
+      EnumChildWindows(top, (w, __) => {
+        var kind = new StringBuilder(64); GetClassName(w, kind, 64);
+        if (kind.ToString() != "Button" || !IsWindowVisible(w) || !IsWindowEnabled(w)) return true;
+        var text = new StringBuilder(256); SendMessage(w, 0x000D, (IntPtr)256, text); // WM_GETTEXT
+        found[text.ToString().Replace("&", "")] = w;
+        return true;
+      }, IntPtr.Zero);
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+  // OK, I Agree, Next, Install and Finish are all control 1 in an NSIS installer.
+  public static bool IsMain(IntPtr button) { return GetDlgCtrlID(button) == 1; }
+  public static void Clear(IntPtr box) { SendMessage(box, 0x00F1, IntPtr.Zero, IntPtr.Zero); } // BM_SETCHECK
+  public static void Click(IntPtr button) { PostMessage(GetParent(button), 0x0111, (IntPtr)GetDlgCtrlID(button), button); } // WM_COMMAND
 }
-function Clear-Box($box) {
-  $toggle = $box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-  if ($toggle.Current.ToggleState -eq 'On') { $toggle.Toggle() }
-  if ($toggle.Current.ToggleState -ne 'Off') { throw "Could not clear '$($box.Current.Name)'" }
-}
+'@
+New-Item -ItemType Directory -Force $Shots | Out-Null
 function Save-Screen($name) {
   $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
   $picture = New-Object System.Drawing.Bitmap $area.Width, $area.Height
@@ -25,31 +51,23 @@ function Save-Screen($name) {
 }
 
 $process = Start-Process $Setup -PassThru
-$mine = New-Object System.Windows.Automation.PropertyCondition($Element::ProcessIdProperty, $process.Id)
 $page = 0
 $sawChoice = $false
-$end = (Get-Date).AddMinutes(4)
+$end = (Get-Date).AddMinutes(3)
 while (-not $process.HasExited) {
   if ((Get-Date) -gt $end) { Save-Screen 'installer-stuck'; $process.Kill(); throw 'The installer did not finish' }
   Start-Sleep -Milliseconds 700
-  try {
-    foreach ($window in $Element::RootElement.FindAll($Scope::Children, $mine)) {
-      $button = Get-Controls $window $Type::Button | Where-Object { $_.Current.Name -match '^(OK|Next >|Install|Finish)$' } | Select-Object -First 1
-      if (-not $button) { continue }
-      $page++
-      Save-Screen "installer-$page"
-      foreach ($box in Get-Controls $window $Type::CheckBox) {
-        Write-Host "  box: $($box.Current.Name)"
-        if ($box.Current.Name -match 'usage counts') { Clear-Box $box; $sawChoice = $true }
-        if ($box.Current.Name -match '^Run ') { Clear-Box $box }
-      }
-      Write-Host "page $page`: $($button.Current.Name)"
-      $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    }
-  } catch {
-    # The page may change while it is being read.
-    if ("$($_.Exception) $($_.Exception.InnerException)" -notmatch 'ElementNotAvailable') { throw }
+  $buttons = [Win]::Buttons($process.Id)
+  $next = $buttons.Keys | Where-Object { [Win]::IsMain($buttons[$_]) } | Select-Object -First 1
+  if (-not $next) { continue }
+  $page++
+  Write-Host "page ${page}: $($buttons.Keys -join ' | ')"
+  Save-Screen "installer-$page"
+  foreach ($text in @($buttons.Keys)) {
+    if ($text -match 'usage counts') { [Win]::Clear($buttons[$text]); $sawChoice = $true }
+    if ($text -match '^Run ') { [Win]::Clear($buttons[$text]) }
   }
+  [Win]::Click($buttons[$next])
 }
 if (-not $sawChoice) { throw 'The installer never offered the usage counts choice' }
 $marker = "$env:LOCALAPPDATA\Programs\PrintSilo\resources\no-usage-counts"
