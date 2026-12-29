@@ -107,7 +107,7 @@ color('Workshop/M12 bolt and nut.3mf', 'bolt', 60, [O, O, B]);
 stl('Workshop/Wall hook.stl', 'hook', 50);
 stl('Characters/Whale.stl', 'whale', 80);
 
-module.exports = { LIBRARY };
+module.exports = { LIBRARY, write3mf, writeStl };
 
 if (require.main === module) {
   const thumbs = process.argv[3];

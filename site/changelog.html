@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en" class="on-dark past-stage">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Changelog · PrintSilo</title>
+  <meta name="description" content="What changed in every PrintSilo release: search, 3D preview, duplicates, print queue and builds for macOS, Windows and Linux.">
+  <link rel="canonical" href="https://printsilo.app/changelog">
+  <meta name="theme-color" content="#1c1b21">
+  <link rel="icon" href="/favicon.ico?v=e80bbc8d" sizes="any">
+  <link rel="icon" type="image/png" href="/icon.png?v=e7f4b9a1">
+  <link rel="stylesheet" href="/site.css?v=0a2f7328">
+  <!-- Visit counts on stats.phosphene.cc (self-hosted Umami): page views, origin-only referrers and Download, beta and GitHub clicks. No cookies, no query strings; Do Not Track and Global Privacy Control are respected. -->
+  <script>
+    window.psBeforeSend = function (type, payload) {
+      if (navigator.globalPrivacyControl) return false;
+      payload.url = '/changelog';
+      payload.title = 'PrintSilo changelog';
+      if (payload.referrer) { try { payload.referrer = new URL(payload.referrer).origin; } catch (e) { payload.referrer = ''; } }
+      if (payload.name && payload.name !== 'download' && payload.name !== 'beta' && payload.name !== 'github') return false;
+      delete payload.data;
+      return payload;
+    };
+  </script>
+  <script defer src="https://stats.phosphene.cc/script.js" data-website-id="b2f6ce83-9cec-4531-b805-7f954895a393" data-domains="printsilo.app,www.printsilo.app" data-do-not-track="true" data-exclude-search="true" data-exclude-hash="true" data-before-send="psBeforeSend"></script>
+</head>
+<body class="log">
+  <header class="top">
+    <a class="brand" href="/"><img src="/icon.png?v=e7f4b9a1" alt="" width="34" height="34"> PrintSilo</a>
+    <nav>
+      <a class="quiet" href="/#features">Features</a>
+      <a class="quiet" href="/#spec">Full list</a>
+      <a class="quiet" href="/changelog" aria-current="page">Changelog</a>
+      <a class="quiet" href="https://github.com/TargiX/PrintSilo" data-umami-event="github">GitHub</a>
+      <a class="get" href="/#get">Download</a>
+    </nav>
+  </header>
+  <main>
+    <div class="wrap">
+      <h1>Changelog</h1>
+      <article id="v3.1.0-beta.1">
+        <header>
+          <h2><a href="#v3.1.0-beta.1">3.1.0-beta.1</a></h2>
+          <p>December 29, 2026<br>Beta for Windows and Linux</p>
+          <p><a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.1.0-beta.1">Download</a></p>
+        </header>
+        <div><p>First PrintSilo builds for <strong>Windows</strong> and <strong>Linux</strong>. PrintSilo is a free, open source library for your STL and 3MF files: scan your folders, browse with thumbnails, tag, find duplicates, and send models to your slicer.</p>
+<p>This is a beta. On a Mac, stay on <a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.0.17">3.0.17</a>; the app will not offer this version as an update.</p>
+<h3>Before you install</h3>
+<ul>
+<li><strong>Windows:</strong> the installer is not signed yet, so Windows may show &quot;Windows protected your PC&quot;. Choose <strong>More info &gt; Run anyway</strong>. If Smart App Control is on, Windows may block it completely.</li>
+<li><strong>AppImage:</strong> make it executable first, and install FUSE 2 if it does not start (<code>libfuse2</code>, on Ubuntu 24.04 <code>libfuse2t64</code>).</li>
+<li><strong>Coming from Printventory?</strong> The first launch copies your library. The original is only read, so both apps can be installed side by side.</li>
+</ul>
+<h3>Tested so far</h3>
+<p>Clean Windows Server 2022 and Ubuntu 24.04 machines, with a small library and a stand-in slicer. Not tested yet: real slicers, large libraries, multi-color 3MF projects and different graphics cards. That is where your reports help most.</p>
+<h3>Tell me how it goes</h3>
+<p><a href="https://github.com/TargiX/PrintSilo/issues">Open an issue</a> with your system, your slicer and roughly how many models you have.</p>
+<p><a href="https://github.com/TargiX/PrintSilo#privacy-policy">Privacy policy</a> · <a href="https://github.com/TargiX/PrintSilo#code-signing-policy">Code signing policy</a>: PrintSilo plans to use free code signing provided by <a href="https://about.signpath.io">SignPath.io</a>, certificate by <a href="https://signpath.org">SignPath Foundation</a>.</p></div>
+      </article>
+
+      <article id="v3.0.17">
+        <header>
+          <h2><a href="#v3.0.17">3.0.17</a></h2>
+          <p>December 28, 2026</p>
+          <p><a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.0.17">Download</a></p>
+        </header>
+        <div><h3>Duplicates</h3>
+<ul>
+<li>Much faster on big libraries: exact copies always have the same size, so only files that share a size are read. On a library of 65,530 files that is 115 GB instead of 1,054 GB.</li>
+<li>New progress window with percent, time left and duplicates found so far. It can go on in the background, with its percentage under the Dupes button.</li>
+<li>The list is easier to read: one button selects the extra copies, and every copy says Keep or To Trash. You get a warning if no copy of a model would be left.</li>
+</ul>
+<h3>First start</h3>
+<ul>
+<li>New welcome and a short picture guide.</li>
+<li>New installs look inside ZIP files. On an existing library, turn it on in Settings &gt; File Type.</li>
+</ul></div>
+      </article>
+
+      <article id="v3.0.16">
+        <header>
+          <h2><a href="#v3.0.16">3.0.16</a></h2>
+          <p>December 28, 2026</p>
+          <p><a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.0.16">Download</a></p>
+        </header>
+        <div><h3>Search</h3>
+<ul>
+<li>Searching for the same word again after clearing the field now filters the library. Before, the second search was treated as no change and every model stayed on screen.</li>
+</ul></div>
+      </article>
+
+      <article id="v3.0.15">
+        <header>
+          <h2><a href="#v3.0.15">3.0.15</a></h2>
+          <p>December 14, 2026</p>
+          <p><a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.0.15">Download</a></p>
+        </header>
+        <div><h3>3D Preview: faster on big plates</h3>
+<ul>
+<li>Large multi-part 3MF projects open about 3 times faster. A 45-part plate with 15 million triangles took 25 seconds and now takes about 8; opening it again takes a quarter of a second.</li>
+<li>The preview is simplified for the whole plate, not part by part, so it stays light without visible loss.</li>
+</ul>
+<h3>3D Preview: new look</h3>
+<ul>
+<li>The Preview window now matches the rest of PrintSilo: graphite stage, a small spinner while loading, plain text buttons, and <strong>Send to Slicer</strong> as the main action.</li>
+</ul>
+<h3>Open in your slicer from the Preview wall</h3>
+<ul>
+<li>Next to <strong>Preview</strong> on each tile there is now a slicer button. Click it to open the model in your default slicer.</li>
+<li>The arrow next to it lists all your slicers. The one you pick becomes the default.</li>
+<li>On small tiles the button shows a printer icon.</li>
+</ul></div>
+      </article>
+
+      <article id="v3.0.14">
+        <header>
+          <h2><a href="#v3.0.14">3.0.14</a></h2>
+          <p>December 13, 2026</p>
+          <p><a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.0.14">Download</a></p>
+        </header>
+        <div><h3>Anonymous usage counts</h3>
+<ul>
+<li>PrintSilo now counts launches so we can see how many people use it and which versions are still in use.</li>
+<li>Each count carries a random ID made on your Mac, the app version, the macOS version, the language and the screen size. Never file paths, model names, tags, printers or anything from your library.</li>
+<li>The counts go to our own analytics server (self-hosted Umami at stats.phosphene.cc), not to a third party. No IP address is kept.</li>
+<li>Turn it off in <strong>Settings &gt; Share anonymous usage counts</strong>, or set <code>PRINTSILO_NO_ANALYTICS=1</code>.</li>
+</ul></div>
+      </article>
+
+      <article id="v3.0.13">
+        <header>
+          <h2><a href="#v3.0.13">3.0.13</a></h2>
+          <p>December 12, 2026</p>
+          <p><a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.0.13">Download</a></p>
+        </header>
+        <div><h3>3D Preview: Print bed by default</h3>
+<ul>
+<li>The 3D Preview now opens on the print bed of your default printer. The <strong>Print bed</strong> button turns it off, and that choice is remembered too.</li>
+<li>Any printer can be the default: every printer from Printers is in the list, not only known models.</li>
+<li>For a printer PrintSilo does not know, type its bed width, depth and print height next to the list. The size is kept for that printer.</li>
+<li><strong>Custom size…</strong> covers a printer that is in neither Printers nor the list.</li>
+<li>Printers added in Printers show up the next time the Preview opens.</li>
+</ul></div>
+      </article>
+
+      <article id="v3.0.12">
+        <header>
+          <h2><a href="#v3.0.12">3.0.12</a></h2>
+          <p>December 12, 2026</p>
+          <p><a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.0.12">Download</a></p>
+        </header>
+        <div><h3>3D Preview: Print bed</h3>
+<ul>
+<li>A <strong>Print bed</strong> button in the 3D Preview shows the model on a print bed.</li>
+<li>A 3MF from Bambu Studio, OrcaSlicer or PrusaSlicer appears on the plate it was saved on, with every object where it was placed. Several plates are laid out and numbered the way Bambu Studio does.</li>
+<li>The plate shows its type (Textured PEI, Cool Plate, ...), a 10/50 mm grid and the excluded area of P1S / X1 printers. The caption names the printer, bed size and plate count.</li>
+<li>Pick a default printer next to the button: as saved in the file, one of yours from Printers, or a common printer. The choice is remembered. On another printer each plate's layout stays and is centred on its bed.</li>
+<li>STL and other files sit centred on the bed of your printer.</li>
+<li>The caption warns when a part does not fit on a plate or is taller than the print height.</li>
+<li>Bed sizes for printers picked from the list are approximate; a 3MF's own bed is exact.</li>
+</ul></div>
+      </article>
+
+      <article id="v3.0.11">
+        <header>
+          <h2><a href="#v3.0.11">3.0.11</a></h2>
+          <p>December 7, 2026</p>
+          <p><a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.0.11">Download</a></p>
+        </header>
+        <div><h3>Search</h3>
+<ul>
+<li>A search with a stray operator no longer shows the whole library. Removing a pill takes its neighbouring AND / OR with it, and an operator left at the start or end is ignored.</li>
+<li>Pills side by side mean &quot;all of these&quot;, so the implicit AND is no longer drawn. Only OR and NOT, which you pick, appear, as muted labels between pills.</li>
+<li>Pills show just their text, without &quot;Search:&quot;.</li>
+<li>Double-click a pill to edit it: its text goes back into the search field.</li>
+<li>After pressing OR, results follow your typing again instead of showing nothing until Enter.</li>
+</ul>
+<h3>Preview wall</h3>
+<ul>
+<li>One Preview button per tile, sized to its label and styled like the other on-image controls. The 3D pill no longer stretches under it.</li>
+</ul></div>
+      </article>
+
+      <article id="v3.0.10">
+        <header>
+          <h2><a href="#v3.0.10">3.0.10</a></h2>
+          <p>December 7, 2026</p>
+          <p><a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.0.10">Download</a></p>
+        </header>
+        <div><h3>Search</h3>
+<ul>
+<li>Typing in the search field works again in every view. Results that follow your typing no longer grey out and lock the filter section, so letters are not lost and the sidebar does not flicker.</li>
+<li>The sidebar no longer shifts when a search finds nothing.</li>
+<li>Results follow your typing after a one-second pause instead of after every letter, and a single letter does not start a search. Enter still searches at once.</li>
+</ul>
+<h3>Accent</h3>
+<ul>
+<li>One accent color with one rule: it marks where you are and the one next step.</li>
+<li>The active view (Detailed, Preview, List) gets an accent tint.</li>
+<li>The primary action in a dialog or panel (Save, Add Printer, Add Filament, Sync Now) is the one accent-filled button.</li>
+</ul>
+<h3>Dialogs</h3>
+<ul>
+<li>Dialog buttons are compact and right-aligned with the primary action last, instead of two half-width slabs.</li>
+</ul>
+<h3>Beta publishing</h3>
+<ul>
+<li>Beta announcements now use PrintSilo's name and link the GitHub release DMG. The Printventory website and Discord are no longer touched.</li>
+</ul></div>
+      </article>
+
+      <article id="v3.0.9">
+        <header>
+          <h2><a href="#v3.0.9">3.0.9</a></h2>
+          <p>December 6, 2026</p>
+          <p><a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.0.9">Download</a></p>
+        </header>
+        <div><h3>Ask ChatGPT</h3>
+<ul>
+<li>Right-click a model (STL, 3MF, OBJ, PLY, STEP, IGES) and choose <strong>Ask ChatGPT…</strong>, or use the chat button in the card 3D view.</li>
+<li>The model file goes to the clipboard and ChatGPT opens (the Mac app if installed, otherwise chatgpt.com). Press ⌘V and describe the change you want.</li>
+</ul>
+<h3>Sidebar</h3>
+<ul>
+<li>The tool tabs always pin 12px below the top, with or without the banner, so the icons are never cut off.</li>
+</ul>
+<h3>Preview</h3>
+<ul>
+<li>Preview wall: the tile menu shows its dots again.</li>
+<li>3D Preview: no blurred backdrops while it is open, so rotating a model no longer lets the page show through.</li>
+</ul></div>
+      </article>
+
+      <article id="v3.0.8">
+        <header>
+          <h2><a href="#v3.0.8">3.0.8</a></h2>
+          <p>December 6, 2026</p>
+          <p><a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.0.8">Download</a></p>
+        </header>
+        <div><h3>3MF in their print colors</h3>
+<ul>
+<li>3D views of 3MF files now show the colors they were set up to print in: filament colors from Bambu Studio, OrcaSlicer and PrusaSlicer projects, per-part filament, and brush painting.</li>
+<li>Works in the card 3D view and in the full Preview; studio finishes (Matte, Gloss, ...) keep the filament colors.</li>
+<li>Colors are no longer washed out.</li>
+<li>Not yet: color changes by layer height.</li>
+</ul>
+<h3>Card 3D view</h3>
+<ul>
+<li>The 3D button now appears on every 3MF card, including multi-plate files with image arrows, and stays correct while you scroll.</li>
+</ul>
+<h3>Sidebar and list</h3>
+<ul>
+<li>The sidebar head no longer jitters near the top: the brand row scrolls away and fades while the tool tabs stay pinned.</li>
+<li>List view: the row menu is a right-hand actions cell, pinned while columns scroll sideways and shown on row hover, instead of a dot button over the thumbnail.</li>
+</ul></div>
+      </article>
+
+      <article id="v3.0.7">
+        <header>
+          <h2><a href="#v3.0.7">3.0.7</a></h2>
+          <p>December 6, 2026</p>
+          <p><a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.0.7">Download</a></p>
+        </header>
+        <div><h3>Turn models in 3D right on the card</h3>
+<ul>
+<li>Hover a card and click <strong>3D</strong>: the thumbnail becomes the live model. Drag to turn it, scroll to zoom, right-drag to pan.</li>
+<li>The expand button opens the full Preview with the studio; × or Esc closes the card viewer.</li>
+<li>One viewer at a time, and nothing is drawn while none is open, so the grid stays light.</li>
+<li>Works for STL, 3MF, OBJ, PLY, STEP, IGES and LYS.</li>
+</ul>
+<h3>Sidebar</h3>
+<ul>
+<li>The six tool tabs are equal width, so their hover boxes match.</li>
+<li>When you scroll the filters, the pinned tabs sit at the very top with no gap above them.</li>
+</ul></div>
+      </article>
+
+      <article id="v3.0.6">
+        <header>
+          <h2><a href="#v3.0.6">3.0.6</a></h2>
+          <p>December 6, 2026</p>
+          <p><a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.0.6">Download</a></p>
+        </header>
+        <div><h3>Faster</h3>
+<ul>
+<li>Clearing a search or filter loads the full library about 40% faster (700 → 400 ms on 7,000 models).</li>
+<li>Bulk edits of designer, license, parent model or source: 2,000 models now save in 0.3 s instead of 2.2 s, and the window no longer freezes for a second.</li>
+</ul>
+<h3>Safer multi-edit</h3>
+<ul>
+<li>Changing designer, license, parent model or source on more than 50 models asks first.</li>
+<li>The panel head is one row: the count, then Select all, Clear and Done, with a note that changes save right away.</li>
+<li>Shift-click selects every card between the last clicked one and this one.</li>
+<li>&quot;Edit Tags&quot; is gone from the selection panel; it opened the global Tag Manager, not the selection's tags.</li>
+</ul>
+<h3>Less clutter</h3>
+<ul>
+<li>One folder navigator: the Folders panel above the grid. The sidebar folder dropdown and its pop-up tree are hidden.</li>
+<li>The model count appears once when nothing is filtered (&quot;7179 models in view&quot;).</li>
+<li>The &quot;Sets&quot; tab is called Collections, like everywhere else; the Queue tab has a clearer icon.</li>
+<li>One &quot;Log a print&quot; button in model details.</li>
+<li>Preview Studio keeps color, finish, background, shadow, grid and camera views; product-photo fine tuning is hidden.</li>
+</ul></div>
+      </article>
+
+      <article id="v3.0.5">
+        <header>
+          <h2><a href="#v3.0.5">3.0.5</a></h2>
+          <p>December 5, 2026</p>
+          <p><a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.0.5">Download</a></p>
+        </header>
+        <div><h3>Selecting models</h3>
+<ul>
+<li>&quot;Select&quot; sits next to Scan folder and Show all; Multi-Edit is no longer buried under More filters.</li>
+<li>Cmd-click a second card and the model you had open stays in the selection.</li>
+</ul>
+<h3>Sidebar</h3>
+<ul>
+<li>The tool tabs stay pinned while the sidebar scrolls; the logo row folds away and comes back at the top.</li>
+<li>Print Queue has its own tab.</li>
+<li>Numeric filters fit the panel; the list and add buttons next to pickers are evenly spaced.</li>
+<li>Sort By lists 12 options instead of 24.</li>
+<li>Removed controls that never helped: Invert Filters, &quot;Match: All&quot; for designer, license and parent (a model has only one), and the empty Saved searches block (it returns once a filter is active).</li>
+</ul>
+<h3>Menus and first launch</h3>
+<ul>
+<li>Tools starts with Print Queue and the managers; setup and maintenance moved under Tools &gt; Advanced, with Purge Models last and apart.</li>
+<li>No license screen on first launch. PrintSilo is MIT licensed; there is nothing to accept.</li>
+<li>Help links point to PrintSilo, with a credit link to Printventory.</li>
+</ul>
+<h3>Fixes</h3>
+<ul>
+<li>Models with the same date, size or designer keep a stable order between refreshes.</li>
+</ul></div>
+      </article>
+
+      <article id="v3.0.4">
+        <header>
+          <h2><a href="#v3.0.4">3.0.4</a></h2>
+          <p>December 5, 2026</p>
+          <p><a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.0.4">Download</a></p>
+        </header>
+        <div><h3>Group cards</h3>
+<ul>
+<li>A group now reads as a stack of cards and uses the same title and metadata layout as a single model.</li>
+<li>An open group and its models share one accent edge instead of a cyan frame and &quot;GROUPED&quot; labels.</li>
+<li>Model titles line up across a row whether a model has one preview or several.</li>
+<li>List view shows the group's folder name instead of a cut-off full path.</li>
+</ul>
+<h3>Model details</h3>
+<ul>
+<li>Fields are grouped into Organize, Source, File, Notes and Printing.</li>
+<li>The path is one wrapping line of clickable folders instead of an indented tree with a scrollbar.</li>
+<li>Fields and their buttons line up; &quot;Flatten&quot; is a clear text action under Parent model.</li>
+<li>One short empty state for sliced G-code, with a working &quot;Attach G-code…&quot; button.</li>
+<li>Group details show the container path the same way, and stats on one line.</li>
+</ul></div>
+      </article>
+
+      <article id="v3.0.3">
+        <header>
+          <h2><a href="#v3.0.3">3.0.3</a></h2>
+          <p>December 5, 2026</p>
+          <p><a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.0.3">Download</a></p>
+        </header>
+        <div><p>First PrintSilo release, based on Printventory 3.0.3.</p>
+<h3>What is different from Printventory</h3>
+<ul>
+<li>Clean, professional interface for print farms: fewer borders and colours, focus on your models.</li>
+<li>Search as you type; filters with clear labels; print status grouped into Status and History.</li>
+<li>Compact cards: folder name instead of a cut-off full path, line icons, tags row only when a model has tags.</li>
+<li>Faster card rendering: tags for all visible cards load in one batched query.</li>
+<li>Viewing a model no longer silently changes its saved thumbnail.</li>
+<li>&quot;New&quot; badge only for models added in the last 7 days.</li>
+<li>Local API accepts browser requests only from the app itself, loopback and browser extensions; <code>/api/file</code> serves library folders only.</li>
+<li>No usage analytics are sent.</li>
+<li>Your Printventory library, settings and thumbnails are copied on first launch; the original app is left untouched.</li>
+</ul>
+<p>PrintSilo is an independent fork of <a href="https://github.com/TechJeeper/Printventory">Printventory</a> by TechJeeper Designs (MIT).</p></div>
+      </article>
+    </div>
+  </main>
+  <footer>
+    <div class="wrap">
+      <p>PrintSilo is an independent fork of <a href="https://github.com/TechJeeper/Printventory">Printventory</a> by TechJeeper Designs, released under the MIT License. Thank you to the Printventory project and its community.</p>
+      <p>© 2026 PrintSilo. <a href="https://github.com/TargiX/PrintSilo" data-umami-event="github">GitHub</a>, <a href="/changelog">Changelog</a></p>
+    </div>
+  </footer>
+</body>
+</html>

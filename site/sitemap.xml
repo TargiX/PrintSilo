@@ -2,9 +2,20 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://printsilo.app/</loc>
-    <lastmod>2026-12-27</lastmod>
+    <lastmod>2026-12-30</lastmod>
+    <image:image><image:loc>https://printsilo.app/tour/library.webp</image:loc></image:image>
+    <image:image><image:loc>https://printsilo.app/tour/find.webp</image:loc></image:image>
+    <image:image><image:loc>https://printsilo.app/tour/queue.webp</image:loc></image:image>
+    <image:image><image:loc>https://printsilo.app/tour/filament.webp</image:loc></image:image>
+    <image:image><image:loc>https://printsilo.app/tour/printers.webp</image:loc></image:image>
+    <image:image><image:loc>https://printsilo.app/tour/prints.webp</image:loc></image:image>
+    <image:image><image:loc>https://printsilo.app/tour/duplicates.webp</image:loc></image:image>
     <image:image><image:loc>https://printsilo.app/app-dino.webp</image:loc></image:image>
     <image:image><image:loc>https://printsilo.app/app-plates.webp</image:loc></image:image>
     <image:image><image:loc>https://printsilo.app/og.jpg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://printsilo.app/changelog</loc>
+    <lastmod>2026-12-30</lastmod>
   </url>
 </urlset>

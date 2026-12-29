@@ -7,11 +7,11 @@
   <meta name="description" content="PrintSilo organizes your STL and 3MF files on Mac: thumbnails, search, tags, collections, duplicate finder, print history and one-click open in Bambu Studio, OrcaSlicer or PrusaSlicer. Open source.">
   <link rel="canonical" href="https://printsilo.app/">
   <meta name="robots" content="index, follow">
-  <meta name="theme-color" content="#FFB81C">
+  <meta name="theme-color" content="#8AB4FF">
   <link rel="preload" href="unbounded.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="icon" href="favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" href="icon.png">
-  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="icon" href="favicon.ico?v=e80bbc8d" sizes="any">
+  <link rel="icon" type="image/png" href="icon.png?v=e7f4b9a1">
+  <link rel="apple-touch-icon" href="icon.png?v=e7f4b9a1">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="PrintSilo">
   <meta property="og:url" content="https://printsilo.app/">
@@ -20,7 +20,7 @@
   <meta property="og:image" content="https://printsilo.app/og.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="A 3D printer printing a green dinosaur next to the words: See it on the bed before you print it">
+  <meta property="og:image:alt" content="A 3D printer printing a green dinosaur next to the words: The library for everything you print">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="PrintSilo · STL and 3MF model library for Mac">
   <meta name="twitter:description" content="A clean, professional library for your 3D printing models: thumbnails, search, duplicates, print history and one-click open in your slicer.">
@@ -32,19 +32,19 @@
     "name": "PrintSilo",
     "url": "https://printsilo.app/",
     "image": "https://printsilo.app/icon.png",
-    "screenshot": "https://printsilo.app/app-dino.webp",
+    "screenshot": "https://printsilo.app/tour/library.webp",
     "description": "Desktop library for STL and 3MF 3D printing models: thumbnails, search, tags, collections, duplicate finder, print history and one-click open in your slicer.",
     "applicationCategory": "DesignApplication",
     "operatingSystem": "macOS",
     "downloadUrl": "https://github.com/TargiX/PrintSilo/releases/latest",
-    "softwareVersion": "3.0.15",
+    "softwareVersion": "3.0.17",
     "license": "https://opensource.org/licenses/MIT",
     "isAccessibleForFree": true,
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
     "sameAs": ["https://github.com/TargiX/PrintSilo"]
   }
   </script>
-  <link rel="stylesheet" href="site.css">
+  <link rel="stylesheet" href="site.css?v=0a2f7328">
   <!-- Visit counts on stats.phosphene.cc (self-hosted Umami): page views, origin-only referrers and Download, beta and GitHub clicks. No cookies, no query strings; Do Not Track and Global Privacy Control are respected. -->
   <script>
     window.psBeforeSend = function (type, payload) {
@@ -61,11 +61,13 @@
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="/"><img src="icon.png" alt="" width="34" height="34"> PrintSilo</a>
+    <a class="brand" href="/"><img src="icon.png?v=e7f4b9a1" alt="" width="34" height="34"> PrintSilo</a>
     <nav>
-      <a class="quiet" href="#library">Library</a>
-      <a class="quiet" href="#more">More</a>
-      <a href="https://github.com/TargiX/PrintSilo" data-umami-event="github">GitHub</a>
+      <a class="quiet" href="#features">Features</a>
+      <a class="quiet" href="#spec">Full list</a>
+      <a class="quiet" href="/changelog">Changelog</a>
+      <a class="quiet" href="https://github.com/TargiX/PrintSilo" data-umami-event="github">GitHub</a>
+      <a class="get" href="#get">Download</a>
     </nav>
   </header>
 
@@ -75,8 +77,8 @@
         <canvas id="print" aria-label="A 3D printer printing a small dinosaur in several filament colors. Drag to turn it." role="img"></canvas>
 
         <div class="hero">
-          <h1>See it on the bed before you print it</h1>
-          <p class="lead">PrintSilo is a Mac library for your STL and 3MF files. Open any model on your own printer’s bed, in its filament colors, then send it to the slicer in one click.</p>
+          <h1>The library for everything you print</h1>
+          <p class="lead">PrintSilo reads the STL and 3MF files already on your drives. Find a model in seconds, see its real size on your printer’s bed, open it in your slicer and keep a record of every print.</p>
           <div class="cta">
             <a class="btn" href="https://github.com/TargiX/PrintSilo/releases/latest" data-umami-event="download">Download for macOS</a>
             <span class="note">Open source, MIT<br><span class="cpu">Apple Silicon and Intel<br></span><a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.1.0-beta.1" data-umami-event="beta">Windows and Linux beta</a></span>
@@ -84,91 +86,185 @@
           <div class="spools">
             <span id="spools-label">Swap the filament</span>
             <div role="radiogroup" aria-labelledby="spools-label">
-              <button class="spool" role="radio" data-theme="marigold" aria-checked="true" aria-label="Green dino on marigold" style="--c:#1FA98A"></button>
-              <button class="spool" role="radio" data-theme="sky" aria-checked="false" aria-label="Pink dino on sky blue" style="--c:#FF5F9A"></button>
-              <button class="spool" role="radio" data-theme="mint" aria-checked="false" aria-label="Orange dino on mint" style="--c:#FF6F1F"></button>
-              <button class="spool" role="radio" data-theme="bubblegum" aria-checked="false" aria-label="Blue dino on bubblegum" style="--c:#2A62FF"></button>
+              <button class="spool" role="radio" data-theme="green" aria-checked="true" aria-label="Green" style="--c:#1FA98A"></button>
+              <button class="spool" role="radio" data-theme="orange" aria-checked="false" aria-label="Orange" style="--c:#FF6F1F"></button>
+              <button class="spool" role="radio" data-theme="bone" aria-checked="false" aria-label="White" style="--c:#EEECF2"></button>
+              <button class="spool" role="radio" data-theme="graphite" aria-checked="false" aria-label="Graphite" style="--c:#5A5864"></button>
             </div>
           </div>
         </div>
 
-        <p class="between">Take the printer away<br>and this is what the app shows you</p>
+        <p class="between">The same model,<br>open in PrintSilo</p>
 
         <figure class="app">
-          <img src="app-dino.webp" alt="PrintSilo Preview window: a green dinosaur with a cream belly and orange plates standing on the bed of a Bambu Lab A1" width="2000" height="1302">
+          <img src="app-dino.webp?v=cf0efe69" alt="PrintSilo Preview window: a green dinosaur with a cream belly and orange plates standing on the bed of a Bambu Lab A1" width="2000" height="1302">
         </figure>
       </div>
     </section>
 
-    <section class="plates">
-      <div class="wrap split">
-        <h2>Every plate, laid out the way you saved it</h2>
-        <p>A Bambu Studio, OrcaSlicer or PrusaSlicer project opens with its plates, positions and painted colors. Pick your printer once and plain STL files land on its bed too, so you see the size before you slice.</p>
+    <section class="tour" id="features">
+      <div class="wrap">
+        <article class="wide">
+          <div class="say">
+            <h2>Point it at your folders</h2>
+            <p>PrintSilo draws a picture of every model it finds, inside ZIP archives too. Your files stay where they are: nothing is moved, renamed or uploaded.</p>
+          </div>
+          <ul>
+            <li>STL and 3MF from the start; STEP, OBJ, LYS and others when you turn them on</li>
+            <li>Large cards, a wall of pictures or a table</li>
+            <li>Works on a real library of 65,530 files</li>
+          </ul>
+          <figure><img src="tour/library.webp?v=829c22a2" alt="PrintSilo main window: a wall of 33 models with print status on each, search and filters on the left" width="2200" height="1331" loading="lazy"></figure>
+        </article>
+
+        <article class="side">
+          <div class="say">
+            <h2>Type two letters</h2>
+            <p>Search and filters are one field. As you type, it offers matching tags, collections, designers and filaments; each pick stays in the field until you take it off.</p>
+            <ul>
+              <li>Filter by print status, rating, license, file type or date</li>
+              <li>Search inside your notes</li>
+              <li>Save a search and come back to it</li>
+              <li>Change tags, designer or license on many models at once</li>
+            </ul>
+          </div>
+          <figure><img src="tour/find.webp?v=50b7d4c9" alt="The search field with the letters pe typed in, suggesting the tag PETG only and two PETG filaments, with four matching models" width="1800" height="946" loading="lazy"></figure>
+        </article>
+
+        <article class="wide">
+          <div class="say">
+            <h2>See how big it really is</h2>
+            <p>Every model stands on your printer’s bed at true scale, so you can tell a keychain from a lampshade before you open the slicer. Choose the printer once and it is there for every file.</p>
+          </div>
+          <ul>
+            <li>A 10 mm grid under the model and its exact dimensions below</li>
+            <li>Bambu Studio, OrcaSlicer and PrusaSlicer projects keep their plates, positions and painted colors</li>
+            <li>One button opens the model in the slicer you use</li>
+            <li>Turn any model in 3D right on its card</li>
+          </ul>
+          <figure><video src="app-plates.mp4?v=858f471b" poster="app-plates.webp?v=63ec1774" muted loop playsinline preload="none" width="1800" height="1172" aria-label="PrintSilo Preview turning an order with four plates: gears, wall hooks, chess pawns and planters"></video></figure>
+        </article>
+
+        <article class="side">
+          <div class="say">
+            <h2>Know what is printing and what is next</h2>
+            <p>Drag a model from Want to Queued to Printing. When it is done, press Printed or Failed and write down how it went.</p>
+            <ul>
+              <li>Date, printer, filament, quantity and notes for every print</li>
+              <li>Reprints are counted, failures too</li>
+              <li>The queue exports as CSV</li>
+            </ul>
+          </div>
+          <figure><img src="tour/queue.webp?v=7c9978a4" alt="Print queue with five columns: Want, Queued, Printing, Printed and Failed" width="1900" height="1175" loading="lazy"></figure>
+        </article>
+
+        <article class="pair">
+          <div class="say">
+            <h2>Filament and printers in the same place</h2>
+            <p>Each print knows which spool and which machine it used, so the shop’s numbers add up by themselves.</p>
+          </div>
+          <figure><img src="tour/filament.webp?v=3e51a22c" alt="Filament list with grams left on each spool; one spool is marked as running low" width="1500" height="924" loading="lazy"><figcaption><strong>Filament</strong> Grams left, price and a low stock mark. Or bring your catalog in from Spoolman.</figcaption></figure>
+          <figure><img src="tour/printers.webp?v=7ce2cafe" alt="Printers list: two Bambu Lab A1, a Prusa MK4S and a Voron, with print counts and a maintenance reminder" width="1500" height="885" loading="lazy"><figcaption><strong>Printers</strong> Maintenance log and reminders. Finds Klipper, PrusaLink and Bambu Lab printers on your network.</figcaption></figure>
+          <figure><img src="tour/prints.webp?v=7b39589c" alt="Print statistics: 34 printed, 2 failed, 94 percent came out well, prints per month, most printed models and prints by printer" width="1500" height="967" loading="lazy"><figcaption><strong>Statistics</strong> How many came out well, what you print most, which printer does the work, what the filament cost.</figcaption></figure>
+          <figure><img src="tour/duplicates.webp?v=805e297d" alt="Duplicates window: four models with one copy to keep and one to move to Trash each" width="1500" height="1200" loading="lazy"><figcaption><strong>Duplicates</strong> Copies are found by content, so a new name does not hide them. You see what stays and what goes to Trash before anything happens.</figcaption></figure>
+        </article>
       </div>
-      <figure class="shot"><video src="app-plates.mp4" poster="app-plates.webp" muted loop playsinline preload="none" width="1800" height="1172" aria-label="PrintSilo Preview turning a four-plate project with dinosaurs, mushrooms, a cactus, a rocket, a ghost and a duck"></video></figure>
     </section>
 
-    <section class="library" id="library">
+    <section class="spec" id="spec">
       <div class="wrap">
-        <h2>Type a word. There it is.</h2>
-        <div class="search">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
-          <input id="q" type="search" placeholder="Search this shelf" aria-label="Search the demo library" autocomplete="off" spellcheck="false">
-          <output id="count" for="q">24 models</output>
+        <h2>Everything it does</h2>
+        <div class="group">
+          <h3>Files</h3>
+          <dl>
+            <div><dt>Formats</dt><dd>STL and 3MF. When you turn them on, also STEP, IGES, OBJ, PLY, AMF, 3DS, FBX, DAE, X3D, F3D, F3Z, LYS, ChiTuBox, VOXL, SVG, DXF, DWG and G-code</dd></div>
+            <div><dt>Archives</dt><dd>Models inside ZIP files, without unpacking them</dd></div>
+            <div><dt>From 3MF</dt><dd>Plates, filament colors, painted faces, designer, license and notes</dd></div>
+            <div><dt>Moved files</dt><dd>Recognized by content on the next scan; tags and history stay</dd></div>
+            <div><dt>Duplicates</dt><dd>Exact copies by content, near copies by shape</dd></div>
+          </dl>
         </div>
-        <div class="chips" aria-label="Try a search"><button class="chip" data-q="dino" aria-pressed="false">dino</button><button class="chip" data-q="whale" aria-pressed="false">whale</button><button class="chip" data-q="home" aria-pressed="false">home</button><button class="chip" data-q=".stl" aria-pressed="false">.stl</button></div>
+        <div class="group">
+          <h3>Organizing</h3>
+          <dl>
+            <div><dt>Labels</dt><dd>Tags, collections, designers, parent models, licenses, ratings, favorites, notes and source links</dd></div>
+            <div><dt>Many at once</dt><dd>Select any number of models and edit them together</dd></div>
+            <div><dt>Folders</dt><dd>A folder tree next to the models, tags made from folder names, and Organize Library, which copies files into a structure you choose</dd></div>
+            <div><dt>Second thoughts</dt><dd>Models you remove from the library can be restored for 30 days</dd></div>
+          </dl>
+        </div>
+        <div class="group">
+          <h3>Printing</h3>
+          <dl>
+            <div><dt>Slicers</dt><dd>Bambu Studio, OrcaSlicer, PrusaSlicer or any other you add</dd></div>
+            <div><dt>Print bed</dt><dd>Models at true scale on the beds of Bambu Lab, Prusa, Creality, Voron and other printers, or on a bed of your own size</dd></div>
+            <div><dt>Print log</dt><dd>Result, date, quantity, printer, filament and notes</dd></div>
+            <div><dt>Parts</dt><dd>Screws, magnets and inserts, taken off your stock when you log a print</dd></div>
+          </dl>
+        </div>
+        <div class="group">
+          <h3>AI, if you want it</h3>
+          <dl>
+            <div><dt>Tags</dt><dd>Suggestions from OpenAI, Claude, Gemini or a model on your own computer</dd></div>
+            <div><dt>Ask ChatGPT</dt><dd>Copies a model file and opens ChatGPT, so you can ask for a change to it</dd></div>
+            <div><dt>MCP server</dt><dd>53 tools for Claude Desktop, Cursor and other agents: search, tag, log prints, find duplicates. Off until you turn it on</dd></div>
+          </dl>
+        </div>
+        <div class="group">
+          <h3>Your data</h3>
+          <dl>
+            <div><dt>Where it lives</dt><dd>In one database on your computer. No account, no cloud</dd></div>
+            <div><dt>Backups</dt><dd>By hand, or every day or week by itself</dd></div>
+            <div><dt>What it sends</dt><dd>An anonymous launch count, never anything from your library. One switch in Settings turns it off</dd></div>
+            <div><dt>Price</dt><dd>Free, open source, MIT License</dd></div>
+          </dl>
+        </div>
+        <div class="group">
+          <h3>From Printventory</h3>
+          <dl>
+            <div><dt>Your library</dt><dd>The first launch copies it. The original is only read, so both apps can stay installed</dd></div>
+            <div><dt>What is new</dt><dd>One search field, one Settings window, the print bed with plates and colors, 3D on the cards, a duplicate search built for tens of thousands of files, a signed Mac app</dd></div>
+            <div><dt>What is shared</dt><dd>PrintSilo is a fork of <a href="https://github.com/TechJeeper/Printventory">Printventory</a> by TechJeeper, and much of what is listed here started there</dd></div>
+          </dl>
+        </div>
       </div>
-      <ul class="wall">
-        <li class="tile" data-k="characters/dino.3mf dino"><img src="tiles/dino-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>Dino.3mf</span></li>
-        <li class="tile" data-k="projects/dino party.3mf dino dino dino dino dino mushroom cactus mushroom rocket ghost duck"><img src="tiles/dino-party-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>Dino party.3mf</span></li>
-        <li class="tile" data-k="home/mushroom lamp.3mf mushroom"><img src="tiles/mushroom-lamp-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>Mushroom lamp.3mf</span></li>
-        <li class="tile" data-k="characters/whale.3mf whale"><img src="tiles/whale-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>Whale.3mf</span></li>
-        <li class="tile" data-k="characters/fox.3mf fox"><img src="tiles/fox-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>Fox.3mf</span></li>
-        <li class="tile" data-k="home/spiral vase.3mf vase"><img src="tiles/spiral-vase-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>Spiral vase.3mf</span></li>
-        <li class="tile" data-k="characters/rocket.3mf rocket"><img src="tiles/rocket-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>Rocket.3mf</span></li>
-        <li class="tile" data-k="home/cactus.3mf cactus"><img src="tiles/cactus-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>Cactus.3mf</span></li>
-        <li class="tile" data-k="characters/little ghost.3mf ghost"><img src="tiles/little-ghost-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>Little ghost.3mf</span></li>
-        <li class="tile" data-k="characters/rubber duck.3mf duck"><img src="tiles/rubber-duck-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>Rubber duck.3mf</span></li>
-        <li class="tile" data-k="tabletop/castle.3mf castle"><img src="tiles/castle-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>Castle.3mf</span></li>
-        <li class="tile" data-k="characters/snail.3mf snail"><img src="tiles/snail-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>Snail.3mf</span></li>
-        <li class="tile" data-k="home/phone stand.stl stand"><img src="tiles/phone-stand-stl.webp" alt="" width="360" height="360" loading="lazy"><span>Phone stand.stl</span></li>
-        <li class="tile" data-k="characters/cat.3mf cat"><img src="tiles/cat-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>Cat.3mf</span></li>
-        <li class="tile" data-k="home/heart box.3mf heartbox"><img src="tiles/heart-box-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>Heart box.3mf</span></li>
-        <li class="tile" data-k="home/fluted planter.3mf planter"><img src="tiles/fluted-planter-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>Fluted planter.3mf</span></li>
-        <li class="tile" data-k="characters/dino pink.3mf dino"><img src="tiles/dino-pink-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>Dino pink.3mf</span></li>
-        <li class="tile" data-k="workshop/desk organizer.stl organizer"><img src="tiles/desk-organizer-stl.webp" alt="" width="360" height="360" loading="lazy"><span>Desk organizer.stl</span></li>
-        <li class="tile" data-k="tabletop/big die.3mf die"><img src="tiles/big-die-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>Big die.3mf</span></li>
-        <li class="tile" data-k="workshop/gear set.3mf gears"><img src="tiles/gear-set-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>Gear set.3mf</span></li>
-        <li class="tile" data-k="tabletop/chess pawn.stl pawn"><img src="tiles/chess-pawn-stl.webp" alt="" width="360" height="360" loading="lazy"><span>Chess pawn.stl</span></li>
-        <li class="tile" data-k="workshop/m12 bolt and nut.3mf bolt"><img src="tiles/m12-bolt-and-nut-3mf.webp" alt="" width="360" height="360" loading="lazy"><span>M12 bolt and nut.3mf</span></li>
-        <li class="tile" data-k="workshop/wall hook.stl hook"><img src="tiles/wall-hook-stl.webp" alt="" width="360" height="360" loading="lazy"><span>Wall hook.stl</span></li>
-        <li class="tile" data-k="characters/whale.stl whale"><img src="tiles/whale-stl.webp" alt="" width="360" height="360" loading="lazy"><span>Whale.stl</span></li>
-      </ul>
-      <p class="wrap aside">Your shelf is bigger than this one. PrintSilo stays quick with 7,000 models and more, ZIP archives included.</p>
     </section>
 
-    <section class="more" id="more">
+    <section class="latest" id="changelog">
       <div class="wrap">
-        <h2>Then it looks after the rest</h2>
+        <!-- latest -->
+        <h2>New in 3.0.17</h2>
+        <p class="when">December 28, 2026. <a href="/changelog">All releases</a></p>
         <dl>
-          <div><dt>Open in your slicer</dt><dd>One button on every model for Bambu Studio, OrcaSlicer, PrusaSlicer or any other slicer you add.</dd></div>
-          <div><dt>Find the copies</dt><dd>The same model saved three times, or nearly the same one under another name. Keep one, get the space back.</dd></div>
-          <div><dt>Remember every print</dt><dd>Which printer, which filament, how it came out. A queue for what is next: Want, Queued, Printing, Printed.</dd></div>
-          <div><dt>Count the filament</dt><dd>Spools and cost per print, or sync your catalog with Spoolman.</dd></div>
-          <div><dt>Sort it your way</dt><dd>Tags, collections, saved searches and filters by designer, license or folder.</dd></div>
-          <div><dt>Share it in the shop</dt><dd>Run it as a server or in Docker on a shop PC or NAS and open the library from a browser.</dd></div>
+          <div><dt>Duplicates</dt><dd>Much faster on big libraries: exact copies always have the same size, so only files that share a size are read. On a library of 65,530 files that is 115 GB instead of 1,054 GB.</dd></div>
+          <div><dt>First start</dt><dd>New welcome and a short picture guide.</dd></div>
         </dl>
+        <!-- /latest -->
       </div>
     </section>
 
-    <section class="last">
+    <section class="last" id="get">
       <div class="wrap">
-        <h2>Your models deserve a shelf</h2>
-        <a class="btn" href="https://github.com/TargiX/PrintSilo/releases/latest" data-umami-event="download">Download for macOS</a>
-        <p class="beta">On Windows or Linux? <a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.1.0-beta.1" data-umami-event="beta">Try the beta</a></p>
-        <p class="note">The Mac app is signed and notarized. Your library stays on your computer; the app sends only anonymous launch counts, and you can turn them off in Settings.</p>
+        <h2>Get PrintSilo</h2>
+        <div class="systems">
+          <div>
+            <h3>macOS</h3>
+            <p>Apple Silicon and Intel. Signed and notarized by Apple.</p>
+            <a class="btn" href="https://github.com/TargiX/PrintSilo/releases/latest" data-umami-event="download">Download for macOS</a>
+          </div>
+          <div>
+            <h3>Windows <span>beta</span></h3>
+            <p>Windows 10 and 11. Not signed yet: if Windows stops it, choose More info, then Run anyway.</p>
+            <a class="btn line" href="https://github.com/TargiX/PrintSilo/releases/tag/v3.1.0-beta.1" data-umami-event="beta">Windows beta</a>
+          </div>
+          <div>
+            <h3>Linux <span>beta</span></h3>
+            <p>A .deb for Ubuntu 22.04, Debian 12 and newer, an AppImage for the rest.</p>
+            <a class="btn line" href="https://github.com/TargiX/PrintSilo/releases/tag/v3.1.0-beta.1" data-umami-event="beta">Linux beta</a>
+          </div>
+        </div>
+        <p class="note">Something does not work? <a href="https://github.com/TargiX/PrintSilo/issues">Tell us on GitHub</a>.</p>
       </div>
-      <img class="row" src="dinos.webp" alt="Four printed dinosaurs in green, pink, orange and blue" width="1712" height="499" loading="lazy">
     </section>
   </main>
 
@@ -176,10 +272,10 @@
     <div class="wrap">
       <p>PrintSilo is an independent fork of <a href="https://github.com/TechJeeper/Printventory">Printventory</a> by TechJeeper Designs, released under the MIT License. Thank you to the Printventory project and its community.</p>
       <p>The printer on this page is a drawing; the windows are the app. Bambu Lab, Prusa and OrcaSlicer are names of their owners.</p>
-      <p>© 2026 PrintSilo. <a href="https://github.com/TargiX/PrintSilo" data-umami-event="github">GitHub</a>, <a href="https://github.com/TargiX/PrintSilo/releases">Releases</a></p>
+      <p>© 2026 PrintSilo. <a href="https://github.com/TargiX/PrintSilo" data-umami-event="github">GitHub</a>, <a href="/changelog">Changelog</a></p>
     </div>
   </footer>
-  <script type="module" src="hero.js" onerror="document.documentElement.classList.add('no-3d')"></script>
+  <script type="module" src="hero.js?v=520f69ca" onerror="document.documentElement.classList.add('no-3d')"></script>
   <noscript><style>.stage { height: auto; } .pin { position: relative; height: auto; } .hero { position: relative; width: auto; padding-top: 120px; } .spools, .between, #print { display: none; } .app { position: relative; opacity: 1; transform: none; }</style></noscript>
 </body>
 </html>

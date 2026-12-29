@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en" class="on-dark past-stage">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Changelog · PrintSilo</title>
+  <meta name="description" content="What changed in every PrintSilo release: search, 3D preview, duplicates, print queue and builds for macOS, Windows and Linux.">
+  <link rel="canonical" href="https://printsilo.app/changelog">
+  <meta name="theme-color" content="#1c1b21">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="/icon.png">
+  <link rel="stylesheet" href="/site.css">
+  <!-- Visit counts on stats.phosphene.cc (self-hosted Umami): page views, origin-only referrers and Download, beta and GitHub clicks. No cookies, no query strings; Do Not Track and Global Privacy Control are respected. -->
+  <script>
+    window.psBeforeSend = function (type, payload) {
+      if (navigator.globalPrivacyControl) return false;
+      payload.url = '/changelog';
+      payload.title = 'PrintSilo changelog';
+      if (payload.referrer) { try { payload.referrer = new URL(payload.referrer).origin; } catch (e) { payload.referrer = ''; } }
+      if (payload.name && payload.name !== 'download' && payload.name !== 'beta' && payload.name !== 'github') return false;
+      delete payload.data;
+      return payload;
+    };
+  </script>
+  <script defer src="https://stats.phosphene.cc/script.js" data-website-id="b2f6ce83-9cec-4531-b805-7f954895a393" data-domains="printsilo.app,www.printsilo.app" data-do-not-track="true" data-exclude-search="true" data-exclude-hash="true" data-before-send="psBeforeSend"></script>
+</head>
+<body class="log">
+  <header class="top">
+    <a class="brand" href="/"><img src="/icon.png" alt="" width="34" height="34"> PrintSilo</a>
+    <nav>
+      <a class="quiet" href="/#features">Features</a>
+      <a class="quiet" href="/#spec">Full list</a>
+      <a class="quiet" href="/changelog" aria-current="page">Changelog</a>
+      <a class="quiet" href="https://github.com/TargiX/PrintSilo" data-umami-event="github">GitHub</a>
+      <a class="get" href="/#get">Download</a>
+    </nav>
+  </header>
+  <main>
+    <div class="wrap">
+      <h1>Changelog</h1><!-- releases -->
+    </div>
+  </main>
+  <footer>
+    <div class="wrap">
+      <p>PrintSilo is an independent fork of <a href="https://github.com/TechJeeper/Printventory">Printventory</a> by TechJeeper Designs, released under the MIT License. Thank you to the Printventory project and its community.</p>
+      <p>© 2026 PrintSilo. <a href="https://github.com/TargiX/PrintSilo" data-umami-event="github">GitHub</a>, <a href="/changelog">Changelog</a></p>
+    </div>
+  </footer>
+</body>
+</html>
