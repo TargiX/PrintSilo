@@ -8257,28 +8257,15 @@ async function syncWindowsScheduledBackupTask(enable, frequency, time) {
 }
 
 async function syncMacScheduledBackupTask(enable, frequency, time) {
-  const plistPath = path.join(os.homedir(), 'Library', 'LaunchAgents', `${scheduledBackup.LAUNCH_AGENT_LABEL}.plist`);
-  const uid = typeof process.getuid === 'function' ? process.getuid() : null;
-  const domainTarget = uid == null ? null : `gui/${uid}`;
-  const serviceTarget = uid == null ? null : `gui/${uid}/${scheduledBackup.LAUNCH_AGENT_LABEL}`;
-  if (serviceTarget) {
-    try {
-      await execFileAsync('launchctl', ['bootout', serviceTarget]);
-    } catch (_) { /* not loaded */ }
-  }
-  if (!enable) {
-    await fs.promises.rm(plistPath, { force: true });
-    return;
-  }
-  await fs.promises.mkdir(path.dirname(plistPath), { recursive: true });
-  await fs.promises.writeFile(
-    plistPath,
-    scheduledBackup.launchAgentPlist({ exePath: process.execPath, frequency, time }),
-    'utf8'
-  );
-  if (domainTarget) {
-    await execFileAsync('launchctl', ['bootstrap', domainTarget, plistPath]);
-  }
+  await scheduledBackup.syncLaunchAgent({
+    enable,
+    frequency,
+    time,
+    exePath: process.execPath,
+    agentsDir: path.join(os.homedir(), 'Library', 'LaunchAgents'),
+    uid: typeof process.getuid === 'function' ? process.getuid() : null,
+    exec: execFileAsync
+  });
 }
 
 async function syncLinuxScheduledBackupTask(enable, frequency, time) {

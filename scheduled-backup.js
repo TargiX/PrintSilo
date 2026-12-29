@@ -1,5 +1,8 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
+
 const FREQUENCIES = ['off', 'daily', 'weekly', 'quit'];
 const DEFAULT_TIME = '03:00';
 const DEFAULT_KEEP = 10;
@@ -11,7 +14,9 @@ const BACKUP_NAME_RE = /^printventory-backup-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2
 
 // PrintSilo's own task names: Printventory may be installed next to it with its own backups.
 const WINDOWS_TASK_NAME = 'PrintSilo\\Database Backup';
-const LAUNCH_AGENT_LABEL = 'com.printventory.backup';
+const LAUNCH_AGENT_LABEL = 'app.printsilo.backup';
+// PrintSilo up to 3.0.17 used Printventory's own label, so this one can belong to either app.
+const SHARED_LAUNCH_AGENT_LABEL = 'com.printventory.backup';
 const SYSTEMD_UNIT_NAME = 'printsilo-backup';
 const SETTING_KEYS = ['scheduledBackupFolder', 'scheduledBackupFrequency', 'scheduledBackupTime', 'scheduledBackupKeep'];
 
@@ -188,6 +193,38 @@ ${weekday}    <key>Hour</key>
 `;
 }
 
+/** True when a launch agent starts PrintSilo rather than Printventory. */
+function startsPrintSilo(plist) {
+  return /\/Contents\/MacOS\/PrintSilo<\/string>/.test(String(plist || ''));
+}
+
+/**
+ * Writes and loads PrintSilo's launch agent, or removes it. An agent under the shared label
+ * is removed only when an older PrintSilo left it there; Printventory's own is not touched.
+ * exec(file, args) runs a program and rejects when it fails.
+ */
+async function syncLaunchAgent({ enable, frequency, time, exePath, agentsDir, uid, exec }) {
+  const domain = uid == null ? null : `gui/${uid}`;
+  const plistPath = (label) => path.join(agentsDir, `${label}.plist`);
+  const remove = async (label) => {
+    if (domain) {
+      try {
+        await exec('launchctl', ['bootout', `${domain}/${label}`]);
+      } catch (_) { /* not loaded */ }
+    }
+    await fs.promises.rm(plistPath(label), { force: true });
+  };
+
+  const shared = await fs.promises.readFile(plistPath(SHARED_LAUNCH_AGENT_LABEL), 'utf8').catch(() => '');
+  if (startsPrintSilo(shared)) await remove(SHARED_LAUNCH_AGENT_LABEL);
+
+  await remove(LAUNCH_AGENT_LABEL);
+  if (!enable) return;
+  await fs.promises.mkdir(agentsDir, { recursive: true });
+  await fs.promises.writeFile(plistPath(LAUNCH_AGENT_LABEL), launchAgentPlist({ exePath, frequency, time }), 'utf8');
+  if (domain) await exec('launchctl', ['bootstrap', domain, plistPath(LAUNCH_AGENT_LABEL)]);
+}
+
 /** The program to start later. An AppImage runs from a mount that is gone once the app quits. */
 function linuxExePath(env, execPath) {
   return (env && env.APPIMAGE) || execPath;
@@ -235,6 +272,8 @@ module.exports = {
   WEEK_MS,
   WINDOWS_TASK_NAME,
   LAUNCH_AGENT_LABEL,
+  SHARED_LAUNCH_AGENT_LABEL,
+  syncLaunchAgent,
   SYSTEMD_UNIT_NAME,
   SETTING_KEYS,
   normalizeFrequency,

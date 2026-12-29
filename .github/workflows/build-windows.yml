@@ -27,7 +27,7 @@ jobs:
 
       - name: Unit tests
         run: |
-          node --test tests/printsilo-paths.test.js tests/printsilo-analytics.test.js tests/printsilo-bed.test.js tests/printsilo-dedupe.test.js
+          node --test tests/printsilo-paths.test.js tests/printsilo-mac-backup.test.js tests/printsilo-analytics.test.js tests/printsilo-bed.test.js tests/printsilo-dedupe.test.js
           if ($LASTEXITCODE) { exit 1 }
           foreach ($t in 'slicer-detect','slicer-launch','scheduled-backup','path-display','folder-tree-lib','organize-library','delete-model-file','scan-skip') {
             node "$t.test.js"; if ($LASTEXITCODE) { exit 1 }
