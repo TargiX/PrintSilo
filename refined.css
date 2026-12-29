@@ -187,9 +187,21 @@ body {
   border-radius: 8px !important;
   color: var(--ui-text) !important;
 }
+/* The wrapper draws the field. Upstream's blur behind the input smeared the wrapper's own
+   border, so it showed only around the button. */
 .sidebar .input-with-icon input {
   background: transparent !important;
   border: none !important;
+  backdrop-filter: none !important;
+}
+.sidebar .input-with-icon:not(.ps-search > *) input {
+  flex: 1 1 auto;
+  height: 100% !important;
+  min-height: 0 !important;
+  padding-right: 8px !important;
+}
+.sidebar .input-with-icon:not(.ps-search > *) > button {
+  margin: 0 5px 0 0 !important;
 }
 .sidebar input:focus,
 .sidebar select:focus,
@@ -1340,153 +1352,202 @@ dialog.modal button#printer-auto-detect-btn:hover {
   box-sizing: border-box !important;
 }
 
-/* ---------- Active filter block (sidebar) ---------- */
-.sidebar #current-filter.visible,
-.sidebar #current-filter {
-  background: var(--ui-surface) !important;
-  border: none !important;
-  box-shadow: none !important;
-  border-radius: 10px !important;
-  width: calc(100% - 2 * var(--ui-inset)) !important;
-  margin: 0 var(--ui-inset) 12px !important;
-  padding: 12px !important;
-  box-sizing: border-box !important;
-  color: var(--ui-text) !important;
-}
-.sidebar #current-filter:not(.visible) {
-  display: none !important;
-}
-#current-filter .no-results {
-  font-size: 13px !important;
-  font-weight: 500 !important;
-  color: var(--ui-text-2) !important;
-  margin: 0 0 10px !important;
-  padding: 0 !important;
-  background: transparent !important;
-}
-#current-filter .filter-pills-container {
+/* ---------- Search field with the filters in it (printsilo-search.js) ----------
+   Pills and text share one box; the wrappers search.js draws around the pills give way
+   to it (display: contents). */
+.sidebar .ps-search {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
-  margin: 0 0 10px !important;
+  min-height: 46px;
+  padding: 5px 5px 5px 40px;
+  box-sizing: border-box;
+  background: #35333e url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b5b2c0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-3.5-3.5'/%3E%3C/svg%3E") no-repeat 14px 14px / 17px 17px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  cursor: text;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
-#current-filter .filter-pill {
+.sidebar .ps-search:focus-within {
+  border-color: color-mix(in srgb, var(--ui-accent) 70%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-accent) 18%, transparent);
+}
+.ps-search:has(#current-filter.visible) .search-shortcut-hint {
+  display: none;
+}
+body:not(.mobile-ui) .sidebar .ps-search:has(#current-filter.visible) {
+  padding-left: 6px;
+  background-image: none;
+}
+.sidebar .ps-search > #current-filter {
+  display: none !important;
+}
+.sidebar .ps-search > #current-filter.visible,
+.ps-search #current-filter-body,
+.ps-search .filter-pills-container,
+.ps-search .filter-pills-search-chain {
+  display: contents !important;
+}
+.ps-search .filter-pill {
   display: inline-flex !important;
+  flex-wrap: nowrap !important;
   align-items: center !important;
-  gap: 6px !important;
-  height: 28px !important;
-  padding: 0 6px 0 10px !important;
-  background: var(--ui-raised) !important;
+  gap: 4px !important;
+  max-width: 100%;
+  min-height: 28px !important;
+  margin: 0 !important;
+  padding: 3px 4px 3px 9px !important;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--ui-accent) 16%, var(--ui-surface)) !important;
   border: none !important;
-  box-shadow: none !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-accent) 38%, transparent) !important;
   border-radius: 6px !important;
-  color: var(--ui-text) !important;
+  color: #ffffff !important;
   font-size: 12.5px !important;
   font-weight: 500 !important;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  cursor: default;
 }
-#current-filter .filter-remove {
-  width: 18px !important;
-  height: 18px !important;
+.ps-search .filter-pill:hover {
+  background: color-mix(in srgb, var(--ui-accent) 22%, var(--ui-surface)) !important;
+}
+.ps-search .filter-remove {
   display: inline-flex !important;
+  flex: 0 0 auto;
   align-items: center !important;
   justify-content: center !important;
+  width: 20px !important;
+  height: 20px !important;
   background: transparent !important;
-  color: var(--ui-text-3) !important;
+  color: color-mix(in srgb, var(--ui-accent) 70%, #ffffff) !important;
   border-radius: 4px !important;
   font-size: 14px !important;
   cursor: pointer;
 }
-#current-filter .filter-remove:hover {
-  background: var(--ui-hover) !important;
-  color: var(--ui-text) !important;
-}
-
-/* Boolean search: a quiet row of small segment buttons. */
-#current-filter .search-boolean-toolbar,
-.sidebar .search-boolean-toolbar {
-  display: flex !important;
-  align-items: center !important;
-  gap: 4px !important;
-  background: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
-  padding: 0 !important;
-  margin: 0 0 10px !important;
-}
-.search-boolean-toolbar .search-boolean-toolbar-label {
-  color: var(--ui-text-3) !important;
-  font-size: 12px !important;
-  margin-right: 4px !important;
-}
-.search-boolean-toolbar .search-boolean-op-sep {
-  display: none !important;
-}
-.search-boolean-toolbar .search-boolean-op-link {
-  display: inline-flex !important;
-  align-items: center !important;
-  height: 24px !important;
-  padding: 0 8px !important;
-  border-radius: 6px !important;
-  background: var(--ui-bg) !important;
-  color: var(--ui-text-2) !important;
-  text-decoration: none !important;
-  font-size: 11px !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.03em !important;
-}
-.search-boolean-toolbar .search-boolean-op-link:hover {
-  background: var(--ui-hover) !important;
-  color: var(--ui-text) !important;
-}
-
-/* Clear all: secondary, not a blue slab. */
-#current-filter .clear-filter-button,
-.sidebar #clear-all-filters-button {
-  width: 100% !important;
-  height: 32px !important;
-  margin: 0 !important;
-  padding: 0 12px !important;
-  background: transparent !important;
-  color: var(--ui-text-2) !important;
-  border: 1px solid var(--ui-line) !important;
-  box-shadow: none !important;
-  border-radius: 8px !important;
-  font-size: 12.5px !important;
-  font-weight: 500 !important;
-}
-#current-filter .clear-filter-button:hover,
-.sidebar #clear-all-filters-button:hover {
-  background: var(--ui-raised) !important;
-  color: var(--ui-text) !important;
-}
-
-/* Active filters are what the user checks first ("am I searching for the right thing"):
-   the pills carry the accent; Clear All is a visible neutral button. */
-#current-filter .filter-pill {
-  background: color-mix(in srgb, var(--ui-accent) 16%, var(--ui-surface)) !important;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-accent) 38%, transparent) !important;
-  color: #ffffff !important;
-  font-weight: 600 !important;
-}
-#current-filter .filter-pill:hover {
-  background: color-mix(in srgb, var(--ui-accent) 22%, var(--ui-surface)) !important;
-}
-#current-filter .filter-remove {
-  color: color-mix(in srgb, var(--ui-accent) 70%, #ffffff) !important;
-}
-#current-filter .filter-remove:hover {
+.ps-search .filter-remove:hover {
   background: color-mix(in srgb, var(--ui-accent) 28%, transparent) !important;
   color: #ffffff !important;
 }
-#current-filter .clear-filter-button,
-.sidebar #clear-all-filters-button {
+.sidebar .ps-search > .input-with-icon {
+  flex: 1 1 130px !important;
+  width: auto !important;
+  min-width: 0;
+  height: 34px !important;
+  min-height: 34px !important;
+}
+
+/* What can be added */
+.ps-search-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  left: -1px;
+  right: -1px;
+  padding: 6px;
+  box-sizing: border-box;
+  overflow: hidden auto;
+  background: #35333e;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  cursor: default;
+}
+.ps-search-menu[hidden] {
+  display: none;
+}
+.ps-search-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+  padding: 4px 10px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  font-size: 13.5px;
+  line-height: 18px;
+  color: var(--ui-text);
+}
+.ps-search-option[aria-selected="true"] {
+  background: rgba(255, 255, 255, 0.08);
+}
+.ps-search-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ps-search-kind {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-2);
+}
+
+/* Under the field while something is on: how the next one joins, save, clear. */
+.ps-search-foot {
+  display: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  margin: 8px 0 0;
+}
+.search-models-field:has(#current-filter.visible) .ps-search-foot {
+  display: flex;
+}
+.ps-search-foot > .search-boolean-toolbar:not([hidden]) {
+  display: flex !important;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  width: auto !important;
+  margin: 0 auto 0 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.ps-search-foot > .search-boolean-toolbar[hidden] {
+  display: none !important;
+}
+.ps-search-foot .search-boolean-toolbar-label {
+  margin: 0 4px 0 0 !important;
+  font-size: 12px !important;
+  color: var(--ui-text-3) !important;
+}
+/* Side by side already means "and". */
+.sidebar .ps-search-foot :is(.search-boolean-op-sep, #search-add-and-btn, .search-boolean-hint):not(#_):not(#_) {
+  display: none !important;
+}
+.sidebar .ps-search-foot :is(button, .search-boolean-op-link):not(#_) {
+  display: inline-flex !important;
+  flex: 0 0 auto;
+  align-items: center;
+  width: auto !important;
+  height: 26px !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 8px !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+  text-decoration: none !important;
+  color: var(--ui-text-2) !important;
+}
+.sidebar .ps-search-foot :is(button, .search-boolean-op-link):not(#_):hover {
   background: var(--ui-raised) !important;
   color: var(--ui-text) !important;
-  border: none !important;
 }
-#current-filter .clear-filter-button:hover,
-.sidebar #clear-all-filters-button:hover {
-  background: var(--ui-hover) !important;
+.sidebar .ps-search-foot button[hidden]:not(#_) {
+  display: none !important;
 }
 
 /* ---------- Remaining dialogs ---------- */
@@ -1603,30 +1664,25 @@ body.mobile-ui .mobile-more-actions button:first-child {
 }
 .sidebar .search-models-field .input-with-icon {
   position: relative !important;
-  height: 46px !important;
-  min-height: 46px !important;
-  background-color: var(--ui-raised) !important;
-  border: 1px solid rgba(255, 255, 255, 0.09) !important;
-  border-radius: 10px !important;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 4px 14px rgba(0, 0, 0, 0.18) !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
   display: flex !important;
   align-items: center !important;
-  padding: 0 6px 0 0 !important;
-  transition: border-color 0.12s ease, box-shadow 0.12s ease;
-}
-.sidebar .search-models-field .input-with-icon:focus-within {
-  border-color: color-mix(in srgb, var(--ui-accent) 70%, transparent) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-accent) 18%, transparent) !important;
+  padding: 0 !important;
 }
 .sidebar .search-models-field #search-filter-input {
   flex: 1 1 auto;
   min-width: 0;
   height: 100% !important;
-  padding: 0 8px 0 40px !important;
+  min-height: 0 !important;
+  padding: 0 4px !important;
   font-size: 14px !important;
   font-weight: 500;
   color: var(--ui-text) !important;
-  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b5b2c0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-3.5-3.5'/%3E%3C/svg%3E") no-repeat 14px center / 17px 17px !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
 }
 .sidebar .search-models-field #search-filter-input::placeholder {
   color: var(--ui-text-2);
@@ -1720,7 +1776,7 @@ body.mobile-ui .mobile-more-actions button:first-child {
 }
 .sidebar .sidebar-chrome > #scan-directory-button,
 .sidebar .sidebar-chrome > #view-library-button {
-  flex: 1 1 0 !important;
+  flex: 1 1 auto !important; /* by label: "Scan folder" does not fit a third of the row */
   width: auto !important;
   min-width: 0 !important;
   height: 34px !important;
@@ -1919,7 +1975,9 @@ body.mobile-ui .mobile-more-actions button:first-child {
   min-width: 14px;
   height: 14px;
   line-height: 14px;
-  font-size: 9px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ui-bg);
   background: #f87171;
   box-shadow: 0 0 0 2px var(--ui-bg);
 }
@@ -1928,7 +1986,14 @@ body.mobile-ui .mobile-more-actions button:first-child {
   background: color-mix(in srgb, #f87171 12%, var(--ui-surface)) !important;
   border: none !important;
   color: var(--ui-text) !important;
-  margin: 0 0 12px !important;
+  width: auto !important;
+  margin: 0 var(--ui-inset) 12px !important;
+}
+.sidebar #maintenance-banner button {
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0;
+  padding: 6px 4px;
 }
 /* Six tool tabs: tighter label so "Collections" fits. */
 .sidebar .sidebar-tools .icon-button span {
@@ -2036,20 +2101,12 @@ body.mobile-ui .mobile-more-actions button:first-child {
   border: none !important;
   background-color: transparent !important;
 }
-.sidebar .search-models-field .input-with-icon {
-  background-color: #35333e !important;
-  border-color: rgba(255, 255, 255, 0.12) !important;
-}
 .sidebar .dropdown-with-list > button,
 .sidebar .designer-input-container > button,
 .sidebar .print-lifecycle-controls > button,
 .sidebar .tags-input-container > button,
 .sidebar #scan-directory-button,
 .sidebar #view-library-button {
-  background: var(--ui-field) !important;
-  border: 1px solid var(--ui-field-edge) !important;
-}
-.sidebar #current-filter.visible {
   background: var(--ui-field) !important;
   border: 1px solid var(--ui-field-edge) !important;
 }
@@ -2446,10 +2503,6 @@ dialog.modal textarea {
   padding-top: 20px;
   background: inherit;
 }
-.sidebar > .ps-sidebar-head > .sidebar-brand {
-  max-height: 60px;
-  overflow: hidden;
-}
 body.mobile-ui .sidebar > .ps-sidebar-head {
   position: static;
   margin-top: 0;
@@ -2474,20 +2527,138 @@ body.mobile-ui .sidebar > .ps-sidebar-head {
   min-width: 32px !important;
 }
 
-/* ---------- Numeric filters ----------
-   The nested groups inherited the 16px sidebar group inset and content-box inputs,
-   so the right column ran 18px past the panel edge. */
-.sidebar .numeric-filters-grid > .form-group {
-  padding: 0 !important;
+/* ---------- Filters: one grid ----------
+   The name on the left, the field on the right; every field has the same edges, height
+   and color, whatever upstream wrapped it in. The list button next to four of them made
+   those narrower, and the search field above finds the same names; the chips under them
+   repeated its pills. Most used first. */
+.sidebar .numeric-filters-grid,
+.sidebar .filter-stack > .form-group:has(> .numeric-filters-grid) {
+  display: contents !important;
+}
+.sidebar .filter-stack > .form-group > label:has(+ .numeric-filters-grid),
+.sidebar .filter-section .list-button,
+.sidebar .filter-section .filter-multi-chips {
+  display: none !important;
+}
+.sidebar.filters-expanded .filter-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 16px;
+}
+/* Room for the pinned tabs when a field is reached with Tab. */
+.sidebar {
+  scroll-padding-top: 84px;
+}
+.sidebar .filter-section .form-group:not(.search-models-field):not(:has(> .numeric-filters-grid)):not(#_) {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 0;
+  width: auto !important;
   margin: 0 !important;
-  min-width: 0;
 }
-.sidebar .numeric-filters-grid input {
+.sidebar .filter-pinned > .form-group:not(.search-models-field):not(#_):not(#_) {
+  margin-top: 8px !important;
+}
+.sidebar .filter-pinned > .search-models-field + .form-group:not(#_):not(#_) {
+  margin-top: 16px !important;
+}
+.sidebar .filter-section .filter-stack-toggle:not(#_) {
+  margin: 14px 0 0 !important;
+}
+.sidebar .filter-section .form-group:not(.search-models-field) > label {
+  margin: 0 !important;
+  font-size: 13px !important;
+  letter-spacing: 0 !important;
+  color: var(--ui-text-2) !important;
+}
+.sidebar .filter-section .dropdown-with-list,
+.sidebar .filter-section .dropdown-with-list > .tags-input-container {
+  display: block !important;
   width: 100% !important;
-  max-width: 100% !important;
-  box-sizing: border-box !important;
+  min-width: 0;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  background: none !important;
+  border: 0 !important;
 }
-
+.sidebar .filter-section .form-group:not(.search-models-field) :is(select, input[type="number"], input[type="date"]) {
+  width: 100% !important;
+  max-width: none !important;
+  height: 34px !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 30px 0 10px !important;
+  box-sizing: border-box !important;
+  background-color: var(--ui-field) !important;
+  border: 1px solid var(--ui-field-edge) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  font: inherit;
+  font-size: 13px !important;
+  color: var(--ui-text) !important;
+}
+.sidebar .filter-section .form-group:not(.search-models-field) input {
+  padding-right: 10px !important;
+}
+.sidebar .filter-section .form-group:not(.search-models-field) :is(select, input):focus {
+  border-color: color-mix(in srgb, var(--ui-accent) 60%, transparent) !important;
+}
+/* What is chosen stands out from what is not. */
+.sidebar .filter-section select:not(#sort-select):has(> option:first-child:checked):not(#_),
+.sidebar .filter-section input[type="date"][data-empty]:not(#_) {
+  color: var(--ui-text-3) !important;
+}
+.sidebar .filter-section input[type="date"]::-webkit-datetime-edit {
+  flex: 1 1 auto;
+}
+.sidebar .filter-section input[type="date"]::-webkit-calendar-picker-indicator {
+  margin: 0;
+  padding: 0;
+  opacity: 0.6;
+}
+.sidebar .filter-section .filter-combine-row:not([hidden]) {
+  display: flex;
+  grid-column: 2;
+  gap: 14px;
+  margin: 0;
+}
+.sidebar .filter-combine-row .filter-combine-label {
+  display: none;
+}
+.sidebar .filter-combine-row label:not(#_) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  margin: 0;
+  font-size: 13px;
+  color: var(--ui-text-2);
+}
+.sidebar .filter-combine-row input[type="radio"]:not(#_) {
+  flex: 0 0 auto;
+  width: 14px !important;
+  height: 14px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+body:not(.mobile-ui) .sidebar .form-group:has(#tag-filter) { order: 1; }
+body:not(.mobile-ui) .sidebar .form-group:has(#designer-select) { order: 2; }
+body:not(.mobile-ui) .sidebar .form-group:has(#printed-select) { order: 3; }
+body:not(.mobile-ui) .sidebar .form-group:has(#favorite-select) { order: 4; }
+body:not(.mobile-ui) .sidebar .form-group:has(#rating-select) { order: 5; }
+body:not(.mobile-ui) .sidebar .form-group:has(#rating-min-select) { order: 6; }
+body:not(.mobile-ui) .sidebar .form-group:has(#new-select) { order: 7; }
+body:not(.mobile-ui) .sidebar .form-group:has(#filetype-select) { order: 8; }
+body:not(.mobile-ui) .sidebar .form-group:has(#filament-filter) { order: 9; }
+body:not(.mobile-ui) .sidebar .form-group:has(#parent-select) { order: 10; }
+body:not(.mobile-ui) .sidebar .form-group:has(#license-select) { order: 11; }
+body:not(.mobile-ui) .sidebar .numeric-filters-grid > .form-group { order: 12; }
 
 /* ---------- Audit: controls that did nothing useful ----------
    Invert flipped one filter chosen by a hidden order; the search bar already has NOT.
@@ -2499,14 +2670,14 @@ body.mobile-ui .sidebar > .ps-sidebar-head {
 #designer-combine-row,
 #parentModel-combine-row,
 #license-combine-row,
-.sidebar:not(:has(#current-filter.visible)) .saved-searches-under-search:has(#saved-searches-sidebar-list > .feature-muted:only-child),
+.saved-searches-under-search:not(:has(.saved-search-row)),
 #terms-of-service-dialog {
   display: none !important;
 }
 
 /* "Select" (upstream Multi-Edit toggle) joins Scan folder and Show all as a third button. */
 .sidebar .sidebar-chrome > #edit-mode-toggle {
-  flex: 1 1 0 !important;
+  flex: 1 1 auto !important;
   width: auto !important;
   min-width: 0 !important;
   height: 34px !important;
@@ -2572,8 +2743,9 @@ body.mobile-ui .sidebar > .ps-sidebar-head {
 #multi-edit-panel .ps-multi-actions {
   display: flex;
   gap: 2px;
+  margin: 0 0 14px -9px;
 }
-#multi-edit-panel .ps-multi-actions > button {
+#multi-edit-panel :is(.ps-multi-actions, .ps-multi-head) > button {
   width: auto !important;
   margin: 0 !important;
   height: 28px !important;
@@ -2587,27 +2759,29 @@ body.mobile-ui .sidebar > .ps-sidebar-head {
   font-weight: 500 !important;
   transform: none !important;
 }
-#multi-edit-panel .ps-multi-actions > button:hover {
+#multi-edit-panel :is(.ps-multi-actions, .ps-multi-head) > button:hover {
   background: var(--ui-raised) !important;
   color: var(--ui-text) !important;
 }
-#multi-edit-panel .ps-multi-actions > #exit-multi-edit-button {
+#multi-edit-panel .ps-multi-head > #exit-multi-edit-button {
   background: var(--ui-surface) !important;
   color: var(--ui-text) !important;
 }
 #multi-edit-panel .ps-multi-note {
-  margin: 0 0 12px !important;
+  margin: 0 0 6px !important;
   font-size: 12px;
   color: var(--ui-text-3);
 }
 
 /* ---------- Cleanup: one way to do each thing ----------
    "Edit Tags" in multi-edit opened the global Tag Manager, not the selection's tags.
-   The Log a print icon next to Print history repeats the one at the top of details.
+   The Log a print icon next to Print history repeats the one at the top of details, and
+   "Enter Multi-Edit Mode" there repeats Select at the top of the sidebar.
    Folders: the folder rail (Folders, above the grid) is the one navigator on desktop; the
    sidebar dropdown and its popover tree repeated it.
    Equal "in view" and "total" counts show once. */
 #multi-edit-tags-button,
+.model-details #enter-multi-edit-button,
 .model-details #log-print-history-button,
 body:not(.mobile-ui) .sidebar .form-group:has(> .dropdown-with-list > #folder-select),
 .model-stats.ps-counts-same > #total-count {
@@ -2630,11 +2804,12 @@ body:not(.mobile-ui) .sidebar .form-group:has(> .dropdown-with-list > #folder-se
   display: none !important;
 }
 
-/* Six equal tool tabs, so hover and active boxes are all the same shape. "Collections"
-   is the only label near the cell width: it may run a hair past it, never clipped. The
-   Collections icon (sized 22px in collections-ui.css) matches the others. */
+/* Six tool tabs as wide as their labels, the rest of the row shared equally between them:
+   equal columns are narrower than "Collections". The Collections icon (sized 22px in
+   collections-ui.css) matches the others. */
 .sidebar .icon-buttons-container.sidebar-tools {
-  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  grid-template-columns: repeat(6, auto) !important;
+  justify-content: stretch !important;
 }
 .sidebar .sidebar-tools .icon-button {
   padding: 8px 0 6px !important;
@@ -2645,8 +2820,10 @@ body:not(.mobile-ui) .sidebar .form-group:has(> .dropdown-with-list > #folder-se
   overflow: visible;
   text-overflow: clip;
 }
-.sidebar .sidebar-tools #collections-button span {
-  letter-spacing: -0.03em;
+/* A running duplicate search shows its percentage here: the row must not twitch. */
+.sidebar .sidebar-tools #dup-button span {
+  min-width: 33px;
+  text-align: center;
 }
 .sidebar .sidebar-tools #collections-button svg {
   width: 18px !important;
@@ -2914,17 +3091,6 @@ dialog.modal .dialog-buttons > #filament-manager-close {
 }
 .sidebar .disabled-during-loading {
   opacity: 1 !important;
-}
-
-/* Filter status line: "Showing N models" and "No models match" are the same height,
-   so live search does not shift the sidebar when the count drops to zero. */
-#current-filter .filter-count,
-#current-filter .no-results {
-  font-size: 13px !important;
-  line-height: 20px !important;
-  min-height: 20px;
-  margin: 0 0 8px !important;
-  padding: 0 !important;
 }
 
 /* Query operators (AND / OR / NOT) read as glue between pills, not as pills: no fill,
@@ -4131,4 +4297,2227 @@ body.mobile-ui #mobile-bottom-nav button.is-active {
 .find-similar-score,
 .library-view-banner {
   color: var(--ui-text-2);
+}
+
+/* ---------- Window frame (printsilo-dialogs.js) ----------
+   Every window: title and close on top, actions at the bottom, only the middle scrolls.
+   Three widths: 440 for one question, 640 for a form or a list, 900 for the managers; the
+   print queue board is the one exception. :not(#_) changes nothing in what is matched, it
+   only lifts a rule above upstream's per-window #id rules. */
+dialog.ps-dlg {
+  --dlg-w: 640px;
+  --dlg-x: 24px;
+  timeline-scope: --ps-dlg;
+}
+#new-designer-dialog,
+#new-parent-dialog,
+#new-tag-dialog,
+#new-license-dialog,
+#purge-models-dialog,
+#collections-picker-dialog,
+#send-to-printer-dialog,
+#log-print-dialog {
+  --dlg-w: 440px !important;
+}
+#filament-manager-dialog,
+#printer-management-dialog,
+#parts-stock-dialog,
+#stats-dialog,
+#backup-restore-dialog,
+#notes-modal-dialog {
+  --dlg-w: 900px !important;
+}
+#print-queue-dialog {
+  --dlg-w: 1100px !important;
+}
+dialog.ps-dlg:not(#_) {
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+dialog.ps-dlg[open]:not(#_) {
+  display: flex !important;
+  flex-direction: column !important;
+}
+body:not(.mobile-ui) dialog.ps-dlg:not(#_) {
+  width: min(var(--dlg-w), calc(100vw - 64px)) !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  max-height: calc(100vh - 64px) !important;
+}
+body:not(.mobile-ui) dialog.ps-dlg.modal-fullscreen:not(#_) {
+  width: 100vw !important;
+  height: 100vh !important;
+  max-height: none !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+}
+dialog.ps-dlg > .ps-dlg-root:not(#_) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* Title row */
+.ps-dlg-head {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  padding: 20px 18px 16px var(--dlg-x);
+}
+.ps-dlg-head > :first-child:not(#_) {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.ps-dlg-head :is(h2, h3):not(#_) {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 18px !important;
+  line-height: 24px;
+  text-align: left;
+}
+.ps-dlg-head .ps-dlg-close:not(#_),
+.ps-dlg-head .modal-fullscreen-icon-btn:not(#_) {
+  display: inline-flex !important;
+  flex: 0 0 auto !important;
+  align-items: center;
+  justify-content: center;
+  width: 28px !important;
+  min-width: 28px !important;
+  max-width: none !important;
+  height: 28px !important;
+  min-height: 28px !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  color: var(--ui-text-2) !important;
+}
+.ps-dlg-head .ps-dlg-close:not(#_) {
+  font-size: 0 !important;
+}
+.ps-dlg-head .ps-dlg-close:not(#_)::before {
+  content: "×";
+  display: block !important; /* mobile-ui.css hides ::before on every button */
+  position: static;
+  width: auto;
+  height: auto;
+  background: none;
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1;
+}
+.ps-dlg-head .ps-dlg-close:not(#_):hover,
+.ps-dlg-head .modal-fullscreen-icon-btn:not(#_):hover {
+  background: var(--ui-raised) !important;
+  color: var(--ui-text) !important;
+}
+dialog.ps-dlg .ps-dlg-root > :is(.stats-tabs, .metadata-tabs),
+dialog.ps-dlg > .printer-management-tabs {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0 var(--dlg-x) 14px;
+  border: 0;
+}
+/* Tabs: the open one carries the accent, like the view switcher above the grid. */
+.ps-dlg :is(.stats-tab, .metadata-tab, .printer-tab-btn):not(#_) {
+  flex: 0 0 auto;
+  width: auto;
+  height: 32px;
+  margin: 0;
+  padding: 0 14px;
+  font-size: 13px;
+  background: transparent !important;
+  color: var(--ui-text-2) !important;
+}
+.ps-dlg :is(.stats-tab, .metadata-tab, .printer-tab-btn):not(#_):hover {
+  background: var(--ui-raised) !important;
+}
+.ps-dlg :is(.stats-tab, .metadata-tab, .printer-tab-btn).active:not(#_) {
+  background: var(--ui-accent-tint) !important;
+  color: color-mix(in srgb, var(--ui-accent) 75%, #ffffff) !important;
+}
+
+/* The middle */
+.ps-dlg-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 2px var(--dlg-x) 24px;
+  overflow: hidden auto;
+  outline: none;
+  scroll-timeline: --ps-dlg block;
+}
+.ps-dlg-body:has(~ .ps-dlg-foot:not([hidden])) {
+  padding-bottom: 8px;
+}
+.ps-dlg-body:has(.ps-dlg-list),
+.ps-dlg-fill {
+  display: flex;
+  flex-direction: column;
+}
+.ps-dlg-body > * {
+  flex-shrink: 0;
+}
+/* Label, search field and two rows: below that the whole window scrolls instead. */
+.ps-dlg-body .ps-dlg-fill {
+  min-height: 148px;
+}
+.ps-dlg-body > .ps-dlg-fill,
+.ps-dlg-fill > .ps-dlg-fill,
+.ps-dlg-body .ps-dlg-list {
+  flex: 1 1 auto;
+}
+.ps-dlg-body .ps-dlg-list:not(#_) {
+  min-height: 72px;
+  max-height: none !important;
+  margin: 0;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 0;
+  background: transparent;
+  overflow: hidden auto;
+}
+
+/* Actions */
+.ps-dlg-foot:not(#_) {
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0 !important;
+  padding: 14px var(--dlg-x) 20px !important;
+  background: none;
+  border: 0;
+}
+.ps-dlg-foot[hidden]:not(#_) {
+  display: none !important;
+}
+dialog.modal .ps-dlg-foot > button {
+  height: 34px;
+}
+/* Cancel, then the action; a helper such as Test stands apart on the left. */
+dialog.modal .ps-dlg-foot > .ps-dlg-cancel {
+  order: -1;
+}
+dialog.modal .ps-dlg-foot > #test-ai-config {
+  order: -2;
+  margin-right: auto !important;
+}
+dialog.modal .ps-dlg-foot > :is(#tag-preview-apply, #send-to-printer-confirm, #organize-folder-browser-use, #organize-confirm-button:not(:disabled)) {
+  background: var(--ui-accent) !important;
+  color: var(--ui-accent-ink) !important;
+}
+dialog.modal .ps-dlg-foot > :is(#tag-preview-apply, #send-to-printer-confirm, #organize-folder-browser-use, #organize-confirm-button:not(:disabled)):hover {
+  background: color-mix(in srgb, var(--ui-accent) 85%, #ffffff) !important;
+}
+dialog.modal .ps-dlg-foot > #confirm-purge-button {
+  background: rgba(248, 113, 113, 0.14) !important;
+}
+dialog.modal .ps-dlg-foot > #confirm-purge-button:hover {
+  background: rgba(248, 113, 113, 0.24) !important;
+}
+.ps-dlg-body ~ :is(#ai-config-result, #send-logs-status, #log-print-status) {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 8px var(--dlg-x) 0;
+}
+.ps-dlg-body ~ :is(#ai-config-result, #send-logs-status, #log-print-status):empty {
+  display: none;
+}
+
+/* A hairline under the title or above the actions while something is scrolled under it.
+   No scroll, no line: the timeline is inactive then. */
+@keyframes ps-dlg-line-top {
+  from { box-shadow: 0 1px 0 transparent; }
+  2%, to { box-shadow: 0 1px 0 var(--ui-line); }
+}
+@keyframes ps-dlg-line-bottom {
+  from, 98% { box-shadow: 0 -1px 0 var(--ui-line); }
+  to { box-shadow: 0 -1px 0 transparent; }
+}
+@supports (animation-timeline: --ps-dlg) {
+  dialog.ps-dlg :is(.ps-dlg-head, .stats-tabs, .metadata-tabs, .printer-management-tabs):has(+ .ps-dlg-body) {
+    animation: ps-dlg-line-top linear both;
+    animation-timeline: --ps-dlg;
+  }
+  .ps-dlg-foot {
+    animation: ps-dlg-line-bottom linear both;
+    animation-timeline: --ps-dlg;
+  }
+}
+
+/* What is inside: every block starts at the title's left edge and ends at the same right
+   edge (upstream insets form rows by 20px and makes them 85% wide). */
+:where(dialog.ps-dlg .ps-dlg-body) button {
+  width: auto;
+  margin: 0;
+}
+dialog.ps-dlg .form-group {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+dialog.ps-dlg .form-group:last-child {
+  margin-bottom: 0;
+}
+.ps-dlg-body > .form-group:last-child {
+  margin-bottom: 8px;
+}
+dialog.ps-dlg .form-group > label,
+dialog.ps-dlg :is(.filament-field-label, .parts-stock-field-label, .printer-field-label) {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ui-text) !important;
+}
+.ps-dlg-body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]), select, textarea) {
+  box-sizing: border-box;
+}
+body:not(.mobile-ui) .ps-dlg-body :is(.form-group, .form-group > .input-with-icon, .filament-field, .parts-stock-field, .printer-field, .setting-color-row, .stl-home-exclude-add-row, .scheduled-backup-path-row, .organize-path-row) > :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select, textarea):not(#_) {
+  min-height: 36px;
+  margin: 0;
+  padding-top: 7px !important;
+  padding-bottom: 7px !important;
+  padding-left: 12px !important;
+  font-size: 14px;
+  line-height: 20px;
+}
+body:not(.mobile-ui) .ps-dlg-body .setting-color-row input[type="color"]:not(#_) {
+  height: 36px !important;
+}
+body:not(.mobile-ui) .ps-dlg-body :is(input[type="checkbox"], input[type="radio"]):not(#_) {
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  min-height: 16px;
+  accent-color: var(--ui-accent);
+}
+dialog.ps-dlg .checkbox-container {
+  gap: 10px;
+}
+dialog.ps-dlg .ps-dlg-body :is(.setting-description, small) {
+  margin: 6px 0 0;
+  font-size: 13px;
+  font-style: normal !important;
+  line-height: 18px;
+  color: var(--ui-text-2) !important;
+}
+dialog.ps-dlg .ps-dlg-body > .setting-description,
+dialog.ps-dlg .ps-dlg-body > div > .setting-description:first-child {
+  margin: 0 0 16px;
+}
+dialog.ps-dlg .ps-dlg-body h4:not(#_) {
+  margin: 24px 0 12px !important;
+  font-size: 14px !important;
+  line-height: 20px;
+  color: var(--ui-text) !important;
+}
+dialog.ps-dlg .ps-dlg-body .dialog-buttons {
+  justify-content: flex-start !important;
+  margin-top: 8px;
+}
+dialog.ps-dlg .ps-dlg-body h4:first-child:not(#_) {
+  margin-top: 0 !important;
+}
+dialog.ps-dlg .ps-dlg-body hr + h4:not(#_) {
+  margin-top: 0 !important;
+}
+dialog.ps-dlg :is(.setting-description, small) + .form-group,
+dialog.ps-dlg .setting-description + .form-group[hidden] + .form-group {
+  margin-top: 16px;
+}
+dialog.ps-dlg .form-group > .input-with-icon {
+  width: 100%;
+  max-width: 100%;
+}
+.ps-dlg-fill > .input-with-icon:not(#_) {
+  margin: 0 0 12px;
+}
+.ps-dlg-fill > .input-with-icon > input {
+  margin: 0;
+}
+.ps-dlg-body .searchable-list {
+  padding: 0;
+}
+.ps-dlg-body :is(.filament-form-section, .printer-form-section, .parts-stock-form-section).collapsed:not(#_) {
+  margin-bottom: 16px !important;
+  padding: 0 !important;
+}
+/* Some windows sit inside .sidebar in the page, whose quiet buttons are the colour of a
+   window's own surface. */
+.ps-dlg-body :is(.full-width-button, .secondary-button):not(#_) {
+  background: var(--ui-raised) !important;
+}
+.ps-dlg-body :is(.full-width-button, .secondary-button):not(#_):hover {
+  background: var(--ui-hover) !important;
+}
+.ps-dlg-body #slicer-list {
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+}
+.ps-dlg-body .slicer-field-label:not(:first-child):not(#_) {
+  margin-top: 14px;
+}
+.ps-dlg-body .setting-description + button {
+  margin-top: 10px;
+}
+.ps-dlg-body :is(#scheduled-backup-time, #scheduled-backup-keep):not(#_) {
+  width: 8.5rem;
+}
+.ps-dlg-body :is(#https-settings-status, #mcp-server-status, .scheduled-backup-options):not(#_) {
+  width: 100%;
+  padding: 0;
+}
+.ps-dlg-body .printer-management-scroll-content {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+/* System Report and Server Mode carried a scroll area and side-by-side columns of their
+   own; the window scrolls now, and the text reads top to bottom. */
+.ps-dlg-body .system-report-content {
+  max-height: none !important;
+  padding: 0 !important;
+}
+.ps-dlg-body .system-report-section {
+  padding: 0 !important;
+}
+#server-mode-info-dialog .about-content {
+  display: block;
+  overflow: visible;
+}
+#server-mode-info-dialog .about-tos {
+  margin: 0 0 24px;
+  padding: 0;
+  border: 0;
+}
+#server-mode-info-dialog .about-tos h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+#server-mode-info-dialog .about-tos-content {
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+  background: none;
+  border: 0;
+}
+#server-mode-info-dialog .about-tos-content code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* About and the progress window keep their own layout, at the common widths. */
+:is(#about-dialog .about-content, #progress-dialog .progress-container, #dedup-dialog .duplicate-groups):focus {
+  outline: none;
+}
+body:not(.mobile-ui) #about-dialog {
+  width: min(640px, calc(100vw - 64px));
+  max-width: none;
+  max-height: calc(100vh - 64px);
+}
+#about-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+#about-dialog form {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+#about-dialog .about-content {
+  min-height: 0;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 24px 24px;
+}
+#about-dialog :is(.about-main-column, .about-terms-column) {
+  flex: 0 0 auto;
+  width: 100%;
+}
+#about-dialog :is(.about-card, .about-terms-card) {
+  max-height: none;
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+#about-dialog .about-card-header {
+  margin-bottom: 6px;
+  padding: 0;
+  border: 0;
+}
+#about-dialog .about-card-header h3 {
+  font-size: 14px;
+}
+#about-dialog .card-icon {
+  display: none;
+}
+#about-dialog :is(.about-card-description, .about-terms-list li) {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ui-text-2) !important;
+}
+body:not(.mobile-ui) #progress-dialog {
+  width: min(440px, calc(100vw - 64px));
+  min-width: 0;
+  padding: 20px 24px 24px;
+}
+#progress-dialog .progress-container {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+#progress-dialog h3 {
+  margin: 0 0 8px;
+  font-size: 18px !important;
+}
+
+/* Phone: the window fills the screen (mobile-ui.css); buttons share one row. */
+body.mobile-ui .ps-dlg-head {
+  padding-top: calc(14px + env(safe-area-inset-top, 0px));
+}
+body.mobile-ui .ps-dlg-foot:not(#_) {
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+}
+body.mobile-ui .ps-dlg-head :is(.ps-dlg-close, .modal-fullscreen-icon-btn):not(#_) {
+  width: 44px !important;
+  height: 44px !important;
+}
+body.mobile-ui .ps-dlg .modal-fullscreen-icon-btn:not(#_) {
+  display: none !important;
+}
+body.mobile-ui .ps-dlg .dialog-buttons > button:not(#_) {
+  flex: 1 1 0 !important;
+  width: auto !important;
+  min-width: 0;
+  height: 44px;
+}
+body.mobile-ui .ps-dlg .log-print-parts-add button {
+  flex: 0 0 auto;
+  width: auto !important;
+}
+body.mobile-ui #stats-dialog .stats-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ---------- Settings window (printsilo-settings.js) ----------
+   Sections on the left; the upstream dialog of the chosen one fills the right side as a
+   plain block and brings its own title, close button and Save. */
+#ps-settings {
+  width: min(900px, calc(100vw - 64px));
+  min-width: 0;
+  max-width: none;
+  height: min(760px, calc(100vh - 64px));
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+}
+#ps-settings[open] {
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr);
+}
+#ps-settings > nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  padding: 20px 10px;
+  overflow: auto;
+  background: var(--ui-bg);
+  border-right: 1px solid var(--ui-line);
+}
+#ps-settings > nav h2 {
+  margin: 0 0 12px;
+  padding: 0 10px;
+  font-size: 18px;
+  line-height: 24px;
+}
+#ps-settings .ps-set-link {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  margin: 0;
+  padding: 0 10px;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  background: transparent !important;
+  color: var(--ui-text-2) !important;
+}
+#ps-settings .ps-set-link svg {
+  flex: 0 0 16px;
+}
+#ps-settings .ps-set-link.is-apart {
+  margin-top: 14px;
+}
+#ps-settings .ps-set-link:hover {
+  background: var(--ui-surface) !important;
+  color: var(--ui-text) !important;
+}
+#ps-settings .ps-set-link[aria-current] {
+  background: var(--ui-accent-tint) !important;
+  color: color-mix(in srgb, var(--ui-accent) 75%, #ffffff) !important;
+}
+/* Changed, not saved yet. */
+#ps-settings .ps-set-link.is-changed::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--ui-accent);
+}
+.ps-set-main {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+#ps-settings .ps-set-main > dialog.ps-dlg:not(#_) {
+  position: static !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-height: none !important;
+  margin: 0 !important;
+  background: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+#ps-settings .ps-set-main > dialog.ps-dlg:not(.is-current):not(#_) {
+  display: none !important;
+}
+.ps-set-gone {
+  display: none !important;
+}
+
+#ps-settings .settings-group {
+  margin: 0;
+  padding: 0;
+}
+#ps-settings .settings-group + .settings-group {
+  margin-top: 28px;
+}
+#ps-settings .settings-group > :last-child {
+  margin-bottom: 0;
+}
+#ps-settings .settings-group .checkbox-container {
+  margin-bottom: 10px;
+}
+#ps-settings .checkbox-container:has(+ .setting-description) {
+  margin-bottom: 0;
+}
+#ps-settings .ps-set-gone + .form-group {
+  margin-top: 0;
+}
+/* Nothing to redirect to without a certificate. */
+#https-settings-fields:has(#tls-mode option[value="off"]:checked) > .form-group:has(#tls-redirect-http) {
+  display: none;
+}
+/* The words tick the box too (upstream turns that off). */
+dialog.ps-dlg .checkbox-container label {
+  pointer-events: auto;
+  cursor: pointer;
+}
+#ps-settings .checkbox-container label:not(#_) {
+  margin: 0 !important;
+  font-size: 14px;
+  font-weight: 400 !important;
+  color: var(--ui-text) !important;
+}
+#ps-settings .checkbox-container + .setting-description,
+#ps-settings .checkbox-container > div > .setting-description {
+  margin: 4px 0 0 !important;
+}
+#ps-settings .checkbox-container + .setting-description {
+  padding-left: 26px;
+}
+/* A calm note instead of a red box. */
+#ps-settings .warning-text {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ui-text) !important;
+  background: var(--ui-raised);
+  border-radius: 8px;
+}
+#ps-settings .primary-button {
+  background: var(--ui-raised) !important;
+  color: var(--ui-text) !important;
+}
+#ps-settings .stl-home-path-metadata-options.grayed {
+  display: none;
+}
+.ps-set-more {
+  margin-top: 24px;
+}
+.ps-set-more > summary {
+  width: fit-content;
+  padding: 4px 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ui-text-2);
+  cursor: pointer;
+}
+.ps-set-more > summary:hover {
+  color: var(--ui-text);
+}
+.ps-set-more[open] > summary {
+  margin-bottom: 10px;
+}
+.ps-set-more:has(> #mcp-server-tools:empty) {
+  display: none;
+}
+
+/* Gear at the end of the brand row. */
+.sidebar .sidebar-brand > #settings-button {
+  display: inline-flex;
+  flex: 0 0 28px;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ui-text-3);
+}
+.sidebar .sidebar-brand > #settings-button:hover {
+  background: var(--ui-raised);
+  color: var(--ui-text);
+}
+
+/* Phone: the sections are a row that scrolls sideways above the chosen one. */
+body.mobile-ui #ps-settings {
+  padding: env(safe-area-inset-top, 0px) 0 0 !important;
+  overflow: hidden !important;
+}
+body.mobile-ui #ps-settings[open] {
+  display: flex;
+  flex-direction: column;
+}
+body.mobile-ui #ps-settings > nav {
+  flex: 0 0 auto;
+  flex-direction: row;
+  padding: 10px 14px;
+  border: 0;
+  scrollbar-width: none;
+}
+body.mobile-ui #ps-settings > nav h2 {
+  display: none;
+}
+body.mobile-ui #ps-settings .ps-set-link {
+  width: auto;
+  height: 44px;
+  margin: 0;
+}
+body.mobile-ui .ps-set-main {
+  flex: 1 1 0;
+}
+body.mobile-ui #ps-settings .ps-dlg-foot:not(#_) {
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+/* ---------- Filament, parts, printers (printsilo-managers.js) ----------
+   One row of tools, a plain list under it, forms in windows of their own. */
+.ps-gone {
+  display: none !important;
+}
+.ps-title-count:not(#_) {
+  flex: 0 0 auto;
+  margin: 2px 8px 0 -4px;
+  font-size: 13px;
+  font-weight: 400;
+  background: none !important;
+  color: var(--ui-text-3) !important;
+}
+.ps-dlg-head > :is(.filament-manager-header-row, .parts-stock-header-row, .printer-management-header-row) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+}
+.ps-dlg-head > :is(.filament-manager-header-row, .parts-stock-header-row, .printer-management-header-row) :is(h2, h3):not(#_) {
+  flex: 0 1 auto;
+}
+.ps-dlg-head > :is(.filament-manager-header-row, .parts-stock-header-row, .printer-management-header-row):not(#_) > :last-child:not(:first-child):not(#_) {
+  margin-left: auto !important;
+}
+#filament-manager-dialog #spoolman-setup-toggle:not(#_) {
+  width: auto;
+  height: 28px;
+  padding: 0 12px;
+  font-size: 13px;
+  background: transparent !important;
+  color: var(--ui-text-2) !important;
+}
+#filament-manager-dialog #spoolman-setup-toggle:not(#_):hover {
+  background: var(--ui-raised) !important;
+  color: var(--ui-text) !important;
+}
+
+.ps-tools {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.ps-tools > .input-with-icon:not(#_) {
+  flex: 1 1 200px !important;
+  width: auto !important;
+  min-width: 0;
+  margin: 0 !important;
+}
+.ps-tools > :is(button, select):not(#_) {
+  flex: 0 0 auto;
+  width: auto !important;
+  height: 36px !important;
+  min-height: 36px;
+  margin: 0 !important;
+  padding: 0 14px !important;
+  font-size: 13px !important;
+  white-space: nowrap;
+}
+.ps-tools > select:not(#_) {
+  padding-right: 32px !important;
+}
+.ps-tools .input-with-icon input:not(#_) {
+  height: 36px;
+  min-height: 36px;
+  margin: 0;
+  padding: 0 36px 0 12px !important;
+  font-size: 14px;
+}
+.ps-tools > .ps-primary {
+  background: var(--ui-accent) !important;
+  color: var(--ui-accent-ink) !important;
+}
+.ps-tools > .ps-primary:hover {
+  background: color-mix(in srgb, var(--ui-accent) 85%, #ffffff) !important;
+}
+/* The printer list scrolls with the window, so its tools stay on top. */
+.printer-list-section > .ps-tools {
+  position: sticky;
+  top: -2px;
+  z-index: 2;
+  padding-bottom: 4px;
+  background: var(--ui-surface);
+}
+
+/* Rows */
+.ps-dlg .ps-dlg-body :is(#filament-manager-list, #parts-stock-list, #printer-cards-list, #maintenance-reminders-list, #maintenance-logs-list):not(#_) {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.ps-dlg-body :is(.filament-manager-item, .parts-stock-item, .printer-card, .reminder-item, .log-item):not(#_) {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  margin: 0;
+  padding: 8px 0;
+  background: none !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--ui-line) !important;
+  border-radius: 0;
+  box-shadow: none !important;
+}
+.ps-dlg-body :is(.filament-manager-item, .parts-stock-item, .printer-card, .reminder-item, .log-item):last-child:not(#_) {
+  border-bottom: 0 !important;
+}
+.ps-dlg-body .printer-card-main {
+  flex: 1 1 auto;
+  gap: 12px;
+  min-width: 0;
+}
+.ps-dlg-body :is(.filament-manager-item-name, .parts-stock-item-name, .printer-card-name, .reminder-title, .log-title):not(#_) {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--ui-text) !important;
+}
+.ps-dlg-body .printer-card-model:not(#_) {
+  font-size: 13px;
+  color: var(--ui-text-3) !important;
+}
+/* Facts under the name: words with dots between them, not a row of pills. */
+.ps-dlg-body :is(.filament-manager-item-meta, .parts-stock-item-meta, .printer-card-meta, .reminder-meta, .log-meta):not(#_) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0;
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ui-text-2);
+}
+.ps-dlg-body :is(.filament-manager-item-meta, .parts-stock-item-meta, .printer-card-meta, .reminder-meta, .log-meta) > span:not(#_) {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px !important;
+  font-style: normal;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  background: none !important;
+  border: 0 !important;
+  color: var(--ui-text-2) !important;
+}
+.ps-dlg-body :is(.parts-stock-item-meta, .printer-card-meta, .reminder-meta, .log-meta) > span:not(:last-child)::after {
+  content: "·";
+  margin: 0 6px;
+  color: var(--ui-text-3);
+}
+.ps-dlg-body :is(.reminder-item-main, .log-item-main, .printer-card-info) > div[style]:not([class]) {
+  font-size: 13px !important;
+  line-height: 18px;
+  color: var(--ui-text-3) !important;
+}
+/* Something to act on. */
+.ps-dlg-body :is(.parts-stock-low-badge, .printer-badge.reminder-due, .due-pill.due-soon, .due-pill.overdue, .ps-left.is-low):not(#_) {
+  color: #f5b95f !important;
+}
+.ps-dlg-body .printer-badge.status-printing:not(#_) {
+  color: color-mix(in srgb, var(--ui-accent) 75%, #ffffff) !important;
+}
+.ps-dlg-body .printer-badge.status-error:not(#_) {
+  color: #f87171 !important;
+}
+.ps-dlg-body :is(.ps-left, .filament-count, .filament-source-badge):not(#_) {
+  flex: 0 0 auto;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  background: none !important;
+  border: 0 !important;
+  color: var(--ui-text-2) !important;
+}
+.ps-dlg-body .filament-swatch:not(#_) {
+  width: 20px;
+  height: 20px;
+  margin: 0 2px;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  box-shadow: none;
+}
+.ps-dlg-body :is(.printer-card-actions, .reminder-actions, .log-actions) {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.ps-dlg-body :is(.ps-edit, .parts-stock-edit, .printer-action-btn, .reminder-done-btn, .ps-trash):not(#_) {
+  flex: 0 0 auto;
+  width: auto !important;
+  min-width: 0 !important;
+  height: 32px !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 10px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  background: transparent !important;
+  border: 0 !important;
+  color: var(--ui-text-2) !important;
+}
+.ps-dlg-body :is(.ps-edit, .parts-stock-edit, .printer-action-btn, .reminder-done-btn):not(#_):hover {
+  background: var(--ui-raised) !important;
+  color: var(--ui-text) !important;
+}
+.ps-dlg-body .ps-trash:not(#_) {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 32px !important;
+  padding: 0 !important;
+  color: var(--ui-text-3) !important;
+}
+.ps-dlg-body .ps-trash:not(#_):hover {
+  background: rgba(248, 113, 113, 0.12) !important;
+  color: #f87171 !important;
+}
+.ps-dlg-body .parts-stock-item :is(.parts-stock-qty, .parts-stock-qty-input):not(#_) {
+  background: none !important;
+  border: 0 !important;
+  color: var(--ui-text) !important;
+}
+.ps-dlg-body .ps-none:not(#_) {
+  margin: 0;
+  padding: 28px 0 !important;
+  font-size: 14px !important;
+  text-align: center;
+  background: none !important;
+  border: 0 !important;
+  color: var(--ui-text-2) !important;
+}
+
+/* Maintenance: the printer, two actions, reminders next to history. */
+#printer-view-maintenance .maintenance-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 32px;
+}
+#printer-view-maintenance .ps-tools > select {
+  margin-right: auto !important;
+}
+#printer-view-maintenance :is(.maintenance-column, .printer-maintenance-form-section):not(#_) {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+#printer-view-maintenance .printer-section-title:not(#_) {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-text) !important;
+}
+#printer-view-maintenance .printer-section-header {
+  margin: 8px 0 4px;
+}
+#printer-view-maintenance .ps-none:not(#_) {
+  padding: 12px 0 !important;
+  text-align: left;
+}
+#printer-view-maintenance:not(:has(#maintenance-printer-select:empty)) > .ps-no-printers,
+#printer-view-maintenance:has(#maintenance-printer-select:empty) > :not(.ps-no-printers) {
+  display: none;
+}
+
+/* The form windows. */
+.ps-dlg .ps-dlg :is(.filament-add-grid, .spoolman-grid, .parts-stock-add-grid, .printer-add-grid) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.ps-dlg .ps-dlg :is(.filament-span, .parts-stock-span, .printer-span) {
+  grid-column: 1 / -1;
+}
+.ps-dlg .ps-dlg .filament-color-row {
+  display: flex;
+  gap: 8px;
+}
+.ps-dlg .ps-dlg .filament-color-row input[type="color"]:not(#_) {
+  flex: 0 0 44px;
+  width: 44px !important;
+  height: 36px !important;
+  padding: 3px !important;
+}
+.ps-dlg .ps-dlg .filament-color-row input[type="text"]:not(#_) {
+  flex: 1 1 auto;
+  width: auto !important;
+}
+.ps-dlg .ps-dlg :is(.filament-manager-status, .parts-stock-status, .printer-status-msg) {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--ui-text-2) !important;
+}
+.ps-dlg .ps-dlg :is(.filament-manager-status, .parts-stock-status, .printer-status-msg).error {
+  color: #f87171 !important;
+}
+.ps-dlg .ps-dlg :is(.filament-manager-status, .parts-stock-status, .printer-status-msg):empty {
+  display: none;
+}
+dialog.modal .ps-dlg-foot > :is(#printer-form-test-connection, #spoolman-test-button) {
+  order: -2;
+  margin-right: auto !important;
+}
+.ps-dlg .printer-detect-row .printer-toggle-add-btn {
+  background: var(--ui-raised) !important;
+  color: var(--ui-text) !important;
+}
+.ps-dlg .ps-dlg .ps-dlg-foot > button:not(#_) {
+  min-width: 84px;
+}
+.ps-dlg .ps-dlg :is(.printer-detect-panel, .printer-scan-range-bar):not(#_) {
+  margin: 0;
+  padding: 0;
+  background: none !important;
+  border: 0 !important;
+}
+.ps-dlg .ps-dlg .printer-url-open-btn:not(#_) {
+  height: 36px !important;
+  padding: 0 14px !important;
+  font-size: 13px !important;
+  background: var(--ui-raised) !important;
+  border: 0 !important;
+  color: var(--ui-text) !important;
+}
+/* Fields look the same in every window (the managers had a lighter set with a cyan glow). */
+.ps-dlg-body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not(.parts-stock-qty-input), select, textarea):not(#_) {
+  background-color: var(--ui-bg) !important;
+  border-color: var(--ui-field-edge) !important;
+  box-shadow: none !important;
+}
+.ps-dlg-body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select, textarea):not(#_):focus {
+  border-color: color-mix(in srgb, var(--ui-accent) 60%, transparent) !important;
+}
+.ps-tools .input-with-icon .icon-button:not(#_) {
+  background: transparent !important;
+}
+.ps-tools .input-with-icon:has(input:placeholder-shown) .icon-button:not(#_) {
+  opacity: 0;
+  pointer-events: none;
+}
+.ps-tools > select:not(#_) {
+  appearance: none !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23b5b2c0' d='M6 8.500L2 4.500h8z'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 12px center !important;
+  background-size: 12px !important;
+}
+.ps-dlg .ps-dlg .filament-color-row input[type="text"]:not(#_) {
+  min-width: 0;
+}
+/* Phone: the tools wrap, reminders stand above history, names are not cut. */
+body.mobile-ui .ps-tools {
+  flex-wrap: wrap;
+}
+body.mobile-ui .ps-tools > .input-with-icon:not(#_) {
+  flex-basis: 180px !important;
+}
+body.mobile-ui .ps-tools > :is(button, select):not(#_):not(#_) {
+  flex: 1 1 auto;
+  width: auto !important;
+  height: 44px !important;
+  max-width: none !important;
+}
+body.mobile-ui .ps-tools .input-with-icon input:not(#_) {
+  height: 44px;
+}
+body.mobile-ui #printer-view-maintenance .ps-tools > select:not(#_):not(#_) {
+  flex: 1 1 100%;
+}
+body.mobile-ui #printer-view-maintenance .maintenance-split {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+body.mobile-ui .ps-dlg-body :is(.filament-manager-item-name, .parts-stock-item-name):not(#_) {
+  overflow: visible;
+  white-space: normal;
+}
+body.mobile-ui #parts-stock-dialog .parts-stock-qty-input:not(#_) {
+  width: 48px !important;
+  padding: 0 !important;
+}
+
+/* ---------- Messages over open windows (printsilo-dialogs.js) ---------- */
+.pv-toast-root[popover] {
+  inset: auto 16px 16px auto;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  color: inherit;
+  background: none;
+  border: 0;
+}
+
+/* ---------- Print queue (printsilo-queue.js) ---------- */
+.ps-dlg-head .ps-quiet:not(#_) {
+  flex: 0 0 auto;
+  width: auto;
+  height: 28px;
+  margin: 0;
+  padding: 0 12px;
+  font-size: 13px;
+  background: transparent !important;
+  color: var(--ui-text-2) !important;
+}
+.ps-dlg-head .ps-quiet:not(#_):hover {
+  background: var(--ui-raised) !important;
+  color: var(--ui-text) !important;
+}
+body:not(.mobile-ui) #print-queue-dialog:not(.modal-fullscreen):not(#_) {
+  height: min(680px, calc(100vh - 64px));
+}
+#print-queue-dialog .ps-dlg-body {
+  display: flex;
+  flex-direction: column;
+}
+.ps-q-board {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  min-height: 0;
+}
+.ps-q-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ui-bg);
+  border-radius: 10px;
+}
+.ps-q-column.is-target {
+  box-shadow: inset 0 0 0 1px var(--ui-accent);
+}
+.ps-q-column > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 10px 12px 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ui-text);
+}
+.ps-q-name::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 8px;
+  border-radius: 50%;
+  vertical-align: 2px;
+  background: var(--ui-text-3);
+}
+.ps-q-name.is-queued::before { background: #facc15; }
+.ps-q-name.is-printing::before { background: var(--ui-accent); }
+.ps-q-name.is-printed::before { background: #4ade80; }
+.ps-q-name.is-failed::before { background: #f87171; }
+.ps-q-number {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-3);
+}
+.ps-q-cards {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 4px 8px 8px;
+  overflow: hidden auto;
+}
+.ps-q-card {
+  position: relative;
+  flex: 0 0 auto;
+  background: var(--ui-surface);
+  border-radius: 8px;
+  cursor: grab;
+}
+.ps-q-card.is-dragged {
+  opacity: 0.4;
+}
+.ps-q-card .ps-q-face:not(#_) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  height: auto;
+  margin: 0;
+  padding: 6px;
+  text-align: left;
+  background: none !important;
+  cursor: inherit;
+}
+.ps-q-picture {
+  display: flex;
+  flex: 0 0 56px;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  background: var(--ui-thumb);
+  border-radius: 6px;
+}
+.ps-q-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform: scale(1.2); /* the library's pictures have wide margins */
+}
+.ps-q-words {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ps-q-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 17px;
+  color: var(--ui-text);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.ps-q-note {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  color: var(--ui-text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ps-q-actions {
+  display: flex;
+  gap: 4px;
+}
+.ps-q-actions button:not(#_) {
+  flex: 1 1 0;
+  width: auto;
+  height: 28px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.ps-q-actions .ps-q-out:not(#_) {
+  flex: 0 0 28px;
+  padding: 0;
+  font-size: 16px;
+}
+/* What is being printed always offers how it ended; other cards show their step when pointed at. */
+.ps-q-card.is-open .ps-q-actions {
+  padding: 0 6px 6px;
+}
+.ps-q-card:not(.is-open) .ps-q-actions {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  opacity: 0;
+  pointer-events: none;
+}
+.ps-q-card:not(.is-open) .ps-q-actions button {
+  box-shadow: 0 0 0 3px var(--ui-surface) !important;
+}
+.ps-q-card:not(.is-open):is(:hover, :focus-within) .ps-q-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+body:not(.mobile-ui) .ps-q-card:not(.is-open):is(:hover, :focus-within) .ps-q-words {
+  align-self: flex-start;
+  padding-top: 2px;
+}
+body:not(.mobile-ui) .ps-q-card:not(.is-open):is(:hover, :focus-within) .ps-q-title {
+  -webkit-line-clamp: 1;
+}
+.ps-q-card:not(.is-open):is(:hover, :focus-within) .ps-q-note {
+  visibility: hidden;
+}
+.ps-q-cards .ps-q-all:not(#_) {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  padding: 0 8px;
+  font-size: 12px;
+  background: transparent !important;
+  color: var(--ui-text-2) !important;
+}
+.ps-q-none,
+.ps-q-board.is-empty,
+.ps-dlg-body:has(> .ps-q-board.is-empty) > .setting-description {
+  display: none !important;
+}
+.ps-q-board.is-empty + .ps-q-none {
+  display: block !important;
+  margin: auto !important;
+}
+
+/* ---------- Log a print (printsilo-queue.js) ---------- */
+.ps-log-models {
+  margin: 0 0 14px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ui-text-2) !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ps-choice {
+  display: flex;
+  gap: 2px;
+  margin: 0 0 16px;
+  padding: 3px;
+  background: var(--ui-bg);
+  border-radius: 10px;
+}
+.ps-choice label:not(#_) {
+  position: relative;
+  flex: 1 1 0;
+  margin: 0;
+  cursor: pointer;
+}
+.ps-choice input:not(#_) {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.ps-choice span {
+  display: block;
+  padding: 6px 8px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  text-align: center;
+  border-radius: 8px;
+  color: var(--ui-text-2);
+}
+.ps-choice input:checked + span {
+  background: var(--ui-accent-tint);
+  color: color-mix(in srgb, var(--ui-accent) 75%, #ffffff);
+}
+.ps-choice input:focus-visible + span {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 1px;
+}
+#log-print-dialog [hidden] {
+  display: none !important;
+}
+#log-print-dialog .ps-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  gap: 12px;
+}
+#log-print-dialog .ps-pair.is-single {
+  grid-template-columns: 96px;
+}
+#log-print-dialog .tags-list:empty,
+#log-print-dialog #log-print-parts-summary:empty {
+  display: none;
+}
+#log-print-dialog .tags-list {
+  margin: 8px 0 0;
+  padding: 0;
+  background: none !important;
+  border: 0;
+}
+#log-print-dialog .log-print-parts-add button {
+  height: 36px;
+  padding: 0 14px;
+}
+#log-print-dialog .log-print-parts-add :is(input, select) {
+  min-height: 36px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+#log-print-dialog textarea {
+  min-height: 60px;
+}
+#log-print-dialog .ps-set-more {
+  margin-top: 16px;
+}
+
+/* Phone: columns are swiped sideways and the steps are always there. */
+body.mobile-ui .ps-q-board {
+  display: flex;
+  overflow: auto hidden;
+  scroll-snap-type: x mandatory;
+}
+body.mobile-ui .ps-q-column {
+  flex: 0 0 80%;
+  scroll-snap-align: start;
+}
+body.mobile-ui .ps-q-card .ps-q-actions:not(#_) {
+  position: static;
+  padding: 0 6px 6px;
+  opacity: 1;
+  pointer-events: auto;
+}
+body.mobile-ui .ps-q-actions button:not(#_) {
+  height: 40px;
+}
+body.mobile-ui .ps-q-actions .ps-q-out:not(#_) {
+  flex-basis: 40px;
+}
+body.mobile-ui .ps-q-card .ps-q-note {
+  visibility: visible !important;
+}
+body.mobile-ui #print-queue-dialog .ps-dlg-body > .setting-description {
+  display: none;
+}
+
+/* ---------- Tags, collections, designers and licenses (printsilo-labels.js) ----------
+   One height, so a tab or a search does not move the window. */
+body:not(.mobile-ui) .ps-labels:not(.modal-fullscreen):not(#collections-picker-dialog):not(#_) {
+  height: min(560px, calc(100vh - 64px));
+}
+.ps-labels .ps-dlg-list:not(#_) {
+  display: block;
+  margin: 0 -8px;
+}
+.ps-labels [hidden]:not(#_) {
+  display: none !important;
+}
+.ps-labels .modal-header-row:not(#_) {
+  justify-content: flex-start;
+}
+.ps-labels .modal-header-row :is(h2, h3):not(#_) {
+  flex: 0 1 auto;
+}
+.ps-labels .modal-header-row .modal-fullscreen-icon-btn:not(#_):not(#_) {
+  margin-left: auto !important;
+}
+.ps-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--ui-line);
+}
+.ps-label:last-child {
+  border-bottom: 0;
+}
+.ps-label-open:not(#_) {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: auto;
+  min-width: 0;
+  height: auto;
+  min-height: 36px;
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  text-align: left;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 8px;
+  color: var(--ui-text) !important;
+}
+.ps-label-open:not(#_):hover:not(:disabled) {
+  background: var(--ui-raised) !important;
+}
+.ps-label-open:not(#_):disabled {
+  opacity: 1;
+  cursor: default;
+}
+#collections-picker-list > .ps-label-open:not(#_) {
+  width: 100%;
+  min-height: 40px;
+}
+.ps-label-open > span:not(#_) {
+  padding: 0;
+  background: none !important;
+}
+.ps-label-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ps-label-count {
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-2);
+}
+.ps-label-open:disabled .ps-label-count {
+  color: var(--ui-text-3);
+}
+.ps-label-input:not(#_) {
+  flex: 1 1 auto;
+  width: auto !important;
+  min-width: 0;
+  height: 36px !important;
+  min-height: 0;
+  margin: 0 !important;
+  padding: 0 8px !important;
+  font-size: 14px;
+}
+.ps-label.is-edited .ps-edit:not(#_) {
+  color: color-mix(in srgb, var(--ui-accent) 75%, #ffffff) !important;
+}
+.ps-labels .metadata-tab[data-count]:not([data-count=""])::after {
+  content: attr(data-count);
+  margin-left: 8px;
+  font-weight: 400;
+  opacity: 0.7;
+}
+.ps-picked:not(#_) {
+  align-self: flex-start;
+  width: auto;
+  height: 32px;
+  margin: 0 0 8px -10px;
+  padding: 0 10px;
+  font-size: 13px;
+  background: transparent !important;
+  color: color-mix(in srgb, var(--ui-accent) 75%, #ffffff) !important;
+}
+.ps-picked:not(#_):hover {
+  background: var(--ui-accent-tint) !important;
+}
+body.mobile-ui .ps-label {
+  min-height: 52px;
+}
+body.mobile-ui .ps-label :is(.ps-edit, .ps-trash):not(#_):not(#_) {
+  height: 44px !important;
+  min-width: 44px !important;
+}
+body.mobile-ui .ps-label-open:not(#_) {
+  min-height: 44px;
+}
+body.mobile-ui .ps-label-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+body.mobile-ui .ps-label-input:not(#_) {
+  height: 44px !important;
+}
+
+/* ---------- Main screen: small things ---------- */
+/* The grid measures itself with this variable on <html>; upstream sets it on <body> only,
+   so with the folders open the cards were laid out for the full width and the last
+   column went under the edge. */
+:root:has(body.folder-rail-open) {
+  --folder-rail-width: var(--folder-tree-width, 280px);
+}
+
+/* "New" in the corner, like the print status; under it when the card has both. Both stand
+   as far from the edges of the picture as the part count in the other corner. */
+.file-grid:not(.preview-wall) .file-item-detailed > .print-status:not(#_) {
+  top: 17px;
+  left: 17px;
+}
+.file-grid:not(.preview-wall) .file-item:not(.file-item-list) .thumbnail-container > .new-status {
+  top: 8px;
+  right: auto;
+  left: 8px;
+  transform: none;
+}
+.file-grid:not(.preview-wall) .file-item:has(> .print-status:not(.print-status-unprinted)) .thumbnail-container > .new-status {
+  top: 33px;
+}
+.file-grid .file-item-detailed .source-item .metadata-icon {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 14a4.500 4.500 0 0 0 6.400 0l3.200-3.200a4.500 4.500 0 0 0-6.400-6.400L12 5.600M14 10a4.500 4.500 0 0 0-6.400 0l-3.200 3.200a4.500 4.500 0 0 0 6.400 6.400L12 18.400'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 14a4.500 4.500 0 0 0 6.400 0l3.200-3.200a4.500 4.500 0 0 0-6.400-6.400L12 5.600M14 10a4.500 4.500 0 0 0-6.400 0l-3.200 3.200a4.500 4.500 0 0 0 6.400 6.400L12 18.400'/%3E%3C/svg%3E");
+}
+
+/* Folders */
+.folder-tree-row.is-selected {
+  background: var(--ui-accent-tint);
+}
+.folder-tree-row.is-selected .folder-tree-label {
+  color: color-mix(in srgb, var(--ui-accent) 75%, #ffffff);
+}
+.folder-tree-twist:not(.is-empty),
+.filter-stack-toggle-chevron {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  font-size: 0;
+  background: var(--ui-text-2);
+  opacity: 1;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center / 14px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center / 14px no-repeat;
+  transition: transform 0.12s ease;
+}
+.folder-tree-row:has(+ .folder-tree-children) > .folder-tree-twist:not(.is-empty),
+.filter-stack-toggle[aria-expanded="true"] .filter-stack-toggle-chevron {
+  transform: rotate(90deg);
+}
+
+/* A model's tags, filaments and collections: quiet chips, one shape. */
+.sidebar .tags-list {
+  width: 100% !important;
+  gap: 6px;
+  box-sizing: border-box;
+}
+.sidebar :is(.tag, .filament-chip) {
+  gap: 2px;
+  min-height: 28px;
+  margin: 0;
+  padding: 3px 4px 3px 10px;
+  box-sizing: border-box;
+  background: var(--ui-raised);
+  color: var(--ui-text);
+  border: 0;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.sidebar :is(.tag, .filament-chip):not(:has(.tag-remove, .filament-chip-remove)) {
+  padding-right: 10px;
+}
+.sidebar :is(.tag-remove, .filament-chip-remove) {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ui-text-2);
+  font-size: 14px;
+  font-weight: 400;
+}
+.sidebar :is(.tag-remove, .filament-chip-remove):hover {
+  background: var(--ui-hover);
+  color: var(--ui-text);
+}
+.sidebar #model-collections-list:has(.ps-add-chip) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sidebar .ps-add-chip:not(#_) {
+  width: auto !important;
+  height: 28px !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 10px !important;
+  background: transparent !important;
+  border: 1px solid var(--ui-line) !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+  color: var(--ui-text-2) !important;
+  font-size: 13px !important;
+  font-weight: 400 !important;
+}
+.sidebar .ps-add-chip:not(#_):hover {
+  background: var(--ui-raised) !important;
+  color: var(--ui-text) !important;
+}
+
+/* Print history: lines of text; the result is a dot, as on the cards. */
+.sidebar .print-history-item {
+  margin: 0;
+  padding: 10px 0;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--ui-line);
+  border-radius: 0;
+}
+.sidebar .print-history-item:last-child {
+  border-bottom: 0;
+}
+.sidebar .print-history-outcome {
+  font-weight: 500;
+}
+.sidebar .print-history-outcome::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 8px;
+  border-radius: 50%;
+  vertical-align: 2px;
+  background: #4ade80;
+}
+.sidebar .outcome-failed .print-history-outcome::before {
+  background: #f87171;
+}
+.sidebar .outcome-cancelled .print-history-outcome::before {
+  background: var(--ui-text-3);
+}
+.sidebar :is(.print-history-when, .print-history-printer, .print-history-filaments, .print-history-parts, .print-history-notes) {
+  display: block;
+  margin: 2px 0 0;
+  padding: 0;
+  background: none;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--ui-text-2);
+}
+.sidebar .print-history-when {
+  margin: 0;
+  color: var(--ui-text-3);
+}
+.sidebar .print-history-item > :is(.print-history-printer, .print-history-filaments, .print-history-parts, .print-history-notes) {
+  padding-left: 14px;
+}
+
+/* Several models at once */
+#multi-edit-panel .tags-container label {
+  margin: 0 0 6px !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+  color: var(--ui-text-3) !important;
+}
+#multi-edit-panel #multi-log-print-button {
+  width: 100% !important;
+  margin: 0 !important;
+}
+
+/* Maintenance */
+.sidebar #maintenance-banner:not([hidden]):has(.ps-due) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 6px 8px 12px;
+}
+.sidebar #maintenance-banner button:not(#_) {
+  width: auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 6px 8px !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+  font-size: 13px !important;
+}
+.sidebar #maintenance-banner button.ps-due:not(#_) {
+  display: block !important;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 !important;
+  font-size: 12.5px !important;
+  font-weight: 400 !important;
+  line-height: 18px !important;
+  text-align: left;
+  white-space: normal;
+  color: var(--ui-text-2) !important;
+}
+.sidebar #maintenance-banner .ps-due strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ui-text);
+}
+.sidebar #maintenance-banner button:not(.ps-due):not(#_):hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+}
+
+/* Phone */
+body.mobile-ui .sidebar .filter-stack {
+  gap: 8px;
+  margin-top: 8px;
+}
+body.mobile-ui .numeric-filters-grid > .form-group {
+  order: 20;
+}
+body.mobile-ui .sidebar .filter-section .form-group:not(.search-models-field) :is(select, input[type="number"], input[type="date"]):not(#_) {
+  height: 44px !important;
+  font-size: 15px !important;
+}
+/* Closed, the filter sheet looked out from under the bar at the bottom. */
+body.mobile-ui:not(.mobile-sidebar-open):not(.mobile-details-open) .sidebar {
+  transform: translateY(calc(100% + 140px)) !important;
+}
+body.mobile-ui .ps-search-option {
+  min-height: 44px;
+}
+body.mobile-ui .sidebar .ps-search-foot :is(button, .search-boolean-op-link):not(#_) {
+  height: 40px !important;
+  padding: 0 12px !important;
+}
+body.mobile-ui .search-shortcut-hint {
+  display: none;
+}
+body.mobile-ui .sidebar .ps-search {
+  background-position: 14px 17px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+body.mobile-ui .sidebar .ps-search > .input-with-icon {
+  height: 44px !important;
+}
+body.mobile-ui .sidebar .ps-search .input-with-icon :is(#filter-search-button, #clear-filter-search-button) {
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px;
+  min-height: 40px;
+}
+.ps-search-name-field:not(#_) {
+  display: none;
+}
+.sidebar .ps-search-foot.is-naming > :not(.ps-search-name-field, #save-search-button):not(#_):not(#_) {
+  display: none !important;
+}
+.sidebar .ps-search-foot.is-naming .ps-search-name-field:not(#_) {
+  display: block;
+  flex: 1 1 auto;
+  width: auto !important;
+  min-width: 0;
+  height: 32px !important;
+  min-height: 0 !important;
+  margin: 0 4px 0 0 !important;
+  padding: 0 10px !important;
+  font-size: 13px !important;
+}
+body.mobile-ui .sidebar .ps-search-foot.is-naming .ps-search-name-field:not(#_) {
+  height: 44px !important;
+  font-size: 15px !important;
+}
+
+/* ---------- Library stats (printsilo-stats.js) ----------
+   One color for every mark: nothing here compares two series. */
+#stats-dialog {
+  --ui-mark: #5f8fe8;
+}
+body:not(.mobile-ui) #stats-dialog:not(#_) {
+  height: min(580px, calc(100vh - 64px));
+}
+#stats-dialog :is(#stats-library-panel, #stats-print-panel):not([hidden]) {
+  display: block;
+  margin: 0;
+  padding: 0;
+}
+.ps-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px 40px;
+  margin: 4px 0 32px;
+}
+.ps-figure {
+  display: flex;
+  flex-direction: column;
+  max-width: 190px;
+}
+.ps-figure > :first-child:not(#_) {
+  margin: 0;
+  padding: 0;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 32px;
+  letter-spacing: -0.01em;
+  text-align: left;
+  background: none;
+  color: var(--ui-text);
+}
+.ps-figure > span {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ui-text-2);
+}
+.ps-stats-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 32px 40px;
+}
+.ps-stat.is-wide {
+  grid-column: 1 / -1;
+}
+.ps-stat h4:not(#_) {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-text);
+}
+.ps-stat-none {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ui-text-3);
+}
+.ps-stat-none.is-alone {
+  max-width: 340px;
+  margin: 120px auto 0;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
+  color: var(--ui-text-2);
+}
+.ps-bars:not(#_) {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(60px, 1fr) max-content max-content;
+  align-items: center;
+  gap: 0 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ps-bars > li:not(#_) {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 30px;
+  font-size: 13px;
+  color: var(--ui-text);
+}
+.ps-bar-name {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ps-bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ui-mark) 18%, transparent);
+}
+.ps-bar > span {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+  border-radius: 0 4px 4px 0;
+  background: var(--ui-mark);
+}
+.ps-bar-value,
+.ps-bar-extra {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ps-bar-extra {
+  min-width: 64px;
+  color: var(--ui-text-3);
+}
+.ps-months {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  height: 150px;
+}
+.ps-month {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 26px;
+  justify-items: center;
+  align-items: end;
+  padding-top: 20px;
+}
+.ps-month::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 25px;
+  left: 0;
+  border-bottom: 1px solid var(--ui-line);
+}
+.ps-month-bar {
+  display: block;
+  position: relative;
+  width: min(24px, 60%);
+  border-radius: 4px 4px 0 0;
+  background: var(--ui-mark);
+}
+.ps-month-bar[data-count]::before {
+  content: attr(data-count);
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: 50%;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ui-text);
+  transform: translateX(-50%);
+}
+.ps-month-name {
+  align-self: center;
+  font-size: 12px;
+  color: var(--ui-text-3);
+}
+.ps-month:hover .ps-month-name {
+  color: var(--ui-text);
+}
+.ps-month:hover .ps-month-bar {
+  background: color-mix(in srgb, var(--ui-mark) 80%, #ffffff);
+}
+.ps-month:hover::after {
+  content: attr(data-tip);
+  position: absolute;
+  z-index: 2;
+  bottom: calc(100% - 14px);
+  left: 50%;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--ui-bg);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  color: var(--ui-text);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.ps-month:nth-child(-n+2):hover::after {
+  left: 0;
+  transform: none;
+}
+.ps-month:nth-child(n+11):hover::after {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+body.mobile-ui .ps-stats-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+body.mobile-ui .ps-figures {
+  gap: 16px 28px;
+}
+
+/* ---------- Keyboard shortcuts, backup (printsilo-help.js) ---------- */
+#keyboard-shortcuts-dialog {
+  --dlg-w: 900px !important;
+}
+#keyboard-shortcuts-dialog .keyboard-shortcuts-list:not(#_) {
+  display: block;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  columns: 2;
+  column-gap: 40px;
+}
+.ps-keys {
+  margin: 0 0 24px;
+  break-inside: avoid;
+}
+.ps-keys h4 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-text);
+}
+.ps-keys .shortcut-row:not(#_) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 34px;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--ui-line);
+  border-radius: 0;
+  font-size: 13.5px;
+}
+.ps-keys .shortcut-row:last-child:not(#_) {
+  border-bottom: 0;
+}
+.ps-keys .shortcut-keys {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+.ps-keys kbd:not(#_) {
+  min-width: 22px;
+  margin: 0;
+  padding: 2px 6px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 5px;
+  background: var(--ui-bg);
+  box-shadow: none;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  text-align: center;
+  color: var(--ui-text);
+}
+.ps-key-or {
+  margin: 0 4px;
+  font-size: 12px;
+  color: var(--ui-text-3);
+}
+body.mobile-ui #keyboard-shortcuts-dialog .keyboard-shortcuts-list:not(#_):not(#_) {
+  columns: 1;
+}
+#backup-restore-dialog {
+  --dlg-w: 640px !important;
+}
+.ps-backup {
+  padding: 0 0 24px;
+}
+.ps-backup + .ps-backup {
+  padding-top: 24px;
+  border-top: 1px solid var(--ui-line);
+}
+.ps-backup:last-child {
+  padding-bottom: 0;
+}
+.ps-backup h4 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-text);
+}
+.ps-backup .setting-description {
+  margin: 0 0 14px !important;
+}
+.ps-backup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ps-backup-row > button:not(#_) {
+  width: auto;
+  height: 36px;
+  margin: 0;
+  padding: 0 16px;
+  font-size: 13px;
+}
+.ps-backup-row > .ps-primary:not(#_) {
+  background: var(--ui-accent) !important;
+  color: var(--ui-accent-ink) !important;
+}
+.ps-backup-row > .setting-description {
+  margin: 0 0 0 8px !important;
+}
+.ps-backup-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.ps-backup .form-group:not(#_) {
+  width: auto;
+  margin: 8px 0 0;
+}
+.ps-backup .scheduled-backup-path-row {
+  margin: 0 0 14px;
+}
+body.mobile-ui .ps-backup-options {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+body.mobile-ui .ps-backup-row > button:not(#_) {
+  flex: 1 1 auto;
+  height: 44px;
 }

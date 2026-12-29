@@ -49,10 +49,18 @@
   // Phrases that credit the original project keep its name.
   const KEEP = /(?:Based on|fork of|Built on) Printventory|Printventory (?:by|\(TechJeeper|project)/g;
 
+  // Menu paths in upstream messages, as they are in the one Settings window.
+  const MOVED = /Settings (?:>|→) (?:AI Config(?:uration)?|File Type(?!s)|Performance|Slicer Path|STL Home|Theme)|Tools → MCP Server(?: → HTTPS \/ SSL)?/g;
+  const SECTION = { AI: 'AI tagging', File: 'File types', Performance: 'File types', Slicer: 'Slicers', STL: 'Library folders', Theme: 'General' };
+  const newPlace = (path) => (path.startsWith('Tools')
+    ? `Settings > ${path.endsWith('SSL') ? 'HTTPS' : 'MCP server'}`
+    : `Settings > ${SECTION[path.split(/ (?:>|→) /)[1].split(' ')[0]]}`);
+  const outdated = (text) => text.indexOf(UPSTREAM) !== -1 || text.search(MOVED) !== -1;
+
   function renameText(text) {
-    if (typeof text !== 'string' || text.indexOf(UPSTREAM) === -1) return text;
+    if (typeof text !== 'string' || !outdated(text)) return text;
     const kept = [];
-    const masked = text.replace(KEEP, (m) => { kept.push(m); return `\u0000${kept.length - 1}\u0000`; });
+    const masked = text.replace(MOVED, newPlace).replace(KEEP, (m) => { kept.push(m); return `\u0000${kept.length - 1}\u0000`; });
     return masked
       .replace(/Printventory/g, NAME)
       .replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)]);
@@ -72,49 +80,107 @@
   }
 
   // Help menu: one link to the fork, one credit link to Printventory, no upstream
-  // donation or community entries.
+  // donation or community entries. The managers carry the names of their windows.
   const MENU_LABELS = {
     'Support Printventory': 'PrintSilo on GitHub',
-    GitHub: 'Based on Printventory by TechJeeper'
+    GitHub: 'Based on Printventory by TechJeeper',
+    'Tag Manager': 'Tags',
+    'Metadata Manager': 'Designers and Licenses',
+    'Filament Manager': 'Filament',
+    'Printer Manager': 'Printers',
+    'Parts Manager': 'Parts',
+    'Backup/Restore': 'Backup',
+    'Server Mode Info': 'Server Mode Guide',
+    // The fork has no address to send logs to: the window took a description and then failed.
+    'Send Logs': 'Report a Problem'
   };
-  const MENU_DROP = new Set(['Discord', 'Patreon']);
+  // The FAQ link led to the page of the repository, one item above the same link.
+  const MENU_DROP = new Set(['Discord', 'Patreon', 'FAQ']);
 
   // Tools: everyday managers first, library chores next, setup and maintenance under
   // Advanced with Purge last and apart. Items a future upstream release adds land in
   // Advanced, so nothing disappears.
   const TOOLS_LAYOUT = [
-    ['Print Queue', 'Collections', 'Tag Manager', 'Filament Manager', 'Printer Manager', 'Parts Manager'],
+    ['Print Queue', 'Collections', 'Tags', 'Designers and Licenses', 'Filament', 'Printers', 'Parts'],
     ['De-Dup', 'Organize Library', 'Recently Removed', 'Print Roulette'],
-    ['Backup/Restore']
+    ['Library Stats', 'Backup']
   ];
   const ADVANCED_LAYOUT = [
-    ['Clear New Flag', 'Generate Missing Thumbnails', 'Regenerate Thumbnails', 'Metadata Manager', 'Jobs Manager'],
-    ['Browser Extension', 'MCP Server'],
+    ['Clear New Flag', 'Generate Missing Thumbnails', 'Regenerate Thumbnails', 'Jobs Manager'],
+    ['Debug Console'],
     ['Purge Models']
   ];
+  const HELP_LAYOUT = [
+    ['Quick Start Guide', 'Keyboard Shortcuts', 'Server Mode Guide'],
+    ['Report a Problem', 'PrintSilo on GitHub'],
+    ['Based on Printventory by TechJeeper', 'About']
+  ];
+  // Help held a manager's window and a developer's tool.
+  const HELP_TO_TOOLS = new Set(['Library Stats', 'Debug Console']);
+  // Both are sections of the Settings window (printsilo-settings.js).
+  const IN_SETTINGS = new Set(['Browser Extension', 'MCP Server']);
 
-  function arrangeTools(items) {
+  /** Items by their place in a layout; the ones it does not name are left over. */
+  function sorter(items) {
     const byLabel = new Map();
     const extra = [];
     items.forEach((item) => {
-      if (!item || item.type === 'separator') return;
+      if (!item || item.type === 'separator' || IN_SETTINGS.has(item.label)) return;
       if (typeof item.label === 'string' && !byLabel.has(item.label)) byLabel.set(item.label, item);
       else extra.push(item);
     });
     const take = (label) => { const item = byLabel.get(label); byLabel.delete(label); return item; };
-    const groups = (layout) => layout.map((g) => g.map(take).filter(Boolean));
+    return {
+      groups: (layout) => layout.map((g) => g.map(take).filter(Boolean)),
+      rest: () => [...byLabel.values(), ...extra],
+      flat: (gs) => gs.filter((g) => g.length).reduce((out, g) => (out.length ? [...out, { type: 'separator' }, ...g] : g), [])
+    };
+  }
+  function arrangeTools(items) {
+    const { groups, rest, flat } = sorter(items);
     const main = groups(TOOLS_LAYOUT);
     const advanced = groups(ADVANCED_LAYOUT);
-    advanced.splice(advanced.length - 1, 0, [...byLabel.values(), ...extra]);
-    const flat = (gs) => gs.filter((g) => g.length).reduce((out, g) => (out.length ? [...out, { type: 'separator' }, ...g] : g), []);
+    advanced.splice(1, 0, rest());
     const advancedItems = flat(advanced);
     const out = flat(main);
     if (advancedItems.length) out.push({ type: 'separator' }, { label: 'Advanced', submenu: advancedItems });
     return out;
   }
+  function arrangeHelp(items) {
+    const { groups, rest, flat } = sorter(items);
+    const main = groups(HELP_LAYOUT);
+    main.splice(1, 0, rest());
+    return flat(main);
+  }
+  function helpToTools(items) {
+    const menu = (label) => items.find((item) => item && item.label === label && Array.isArray(item.submenu));
+    const help = menu('Help');
+    const tools = menu('Tools');
+    if (!help || !tools) return items;
+    const moves = (item) => Boolean(item) && HELP_TO_TOOLS.has(item.label);
+    return items.map((item) => (item === help ? { ...help, submenu: help.submenu.filter((i) => !moves(i)) }
+      : item === tools ? { ...tools, submenu: [...tools.submenu, ...help.submenu.filter(moves)] } : item));
+  }
+
+  // The Settings menu becomes one item with the usual shortcut, in the first menu (on a Mac
+  // that is the one named after the app). It opens the window at General, once "Theme".
+  function oneSettings(items) {
+    const settings = items.find((item) => item && item.label === 'Settings' && Array.isArray(item.submenu));
+    const file = items.find((item) => item && item.label === 'File' && Array.isArray(item.submenu));
+    const theme = settings && settings.submenu.find((item) => item.label === 'Theme');
+    if (!file || !theme) return items;
+    const open = { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: theme.click };
+    return items.filter((item) => item !== settings)
+      .map((item) => (item === file ? { ...file, submenu: [open, { type: 'separator' }, ...file.submenu] } : item));
+  }
+
+  /** A new issue on GitHub that already says which version and which system. */
+  const reportUrl = (about) => `${REPO}/issues/new?body=${encodeURIComponent(`What happened:\n\n\nHow to repeat it:\n\n\n${about}`)}`;
+  let report = () => {};
 
   function brandMenuTemplate(items) {
     if (!Array.isArray(items)) return items;
+    items = helpToTools(oneSettings(items));
     const out = [];
     items.forEach((item) => {
       if (!item || typeof item !== 'object') { out.push(item); return; }
@@ -122,7 +188,9 @@
       const next = { ...item };
       if (typeof next.label === 'string') next.label = MENU_LABELS[next.label] || renameText(next.label);
       if (Array.isArray(next.submenu)) next.submenu = brandMenuTemplate(next.submenu);
+      if (item.label === 'Send Logs') next.click = () => report();
       if (next.label === 'Tools' && Array.isArray(next.submenu)) next.submenu = arrangeTools(next.submenu);
+      if (next.label === 'Help' && Array.isArray(next.submenu)) next.submenu = arrangeHelp(next.submenu);
       out.push(next);
     });
     // Dropping entries can leave two separators in a row.
@@ -138,7 +206,11 @@
   }
 
   function installMain(electron) {
-    const { Menu, shell, dialog } = electron || {};
+    const { Menu, shell, dialog, app } = electron || {};
+    report = () => {
+      const system = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }[process.platform] || process.platform;
+      shell.openExternal(reportUrl(`${NAME} ${app.getVersion()}, ${system} ${process.getSystemVersion()} (${process.arch})`));
+    };
     try {
       const build = Menu.buildFromTemplate.bind(Menu);
       Menu.buildFromTemplate = (template) => build(brandMenuTemplate(template));
@@ -180,7 +252,7 @@
       if (!rootNode) return;
       if (rootNode.nodeType === 3) {
         const p = rootNode.parentElement;
-        if (p && !p.closest(SKIP) && rootNode.nodeValue.indexOf(UPSTREAM) !== -1) {
+        if (p && !p.closest(SKIP) && outdated(rootNode.nodeValue)) {
           rootNode.nodeValue = renameText(rootNode.nodeValue);
         }
         return;
@@ -190,10 +262,10 @@
       rootNode.querySelectorAll('.tos-copyright, #website-link, [title], [alt], [aria-label], [placeholder]').forEach((el) => {
         if (!el.closest(SKIP)) brandElement(el);
       });
-      if (rootNode.textContent.indexOf(UPSTREAM) === -1) return;
+      if (!outdated(rootNode.textContent)) return;
       const walker = document.createTreeWalker(rootNode, NodeFilter.SHOW_TEXT);
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-        if (n.nodeValue.indexOf(UPSTREAM) === -1) continue;
+        if (!outdated(n.nodeValue)) continue;
         const p = n.parentElement;
         if (p && p.closest(SKIP)) continue;
         n.nodeValue = renameText(n.nodeValue);
@@ -244,5 +316,5 @@
     else start();
   }
 
-  return { ...BRAND, BRAND, releaseVersion, renameText, mapUrl, brandMenuTemplate, installMain, installRenderer };
+  return { ...BRAND, BRAND, releaseVersion, renameText, mapUrl, reportUrl, brandMenuTemplate, installMain, installRenderer };
 });

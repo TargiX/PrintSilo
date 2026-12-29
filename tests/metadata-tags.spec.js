@@ -308,15 +308,15 @@ test.describe('Metadata and tags', () => {
 
     await window.locator('#tag-button').click();
     await expect(window.locator('#tag-manager-dialog')).toBeVisible();
-    const tagChip = window.locator('#tag-manager-list .tag[data-tag-name="Mlitary"]');
-    await expect(tagChip).toBeVisible();
-    await tagChip.locator('.tag-text').click();
-    const input = tagChip.locator('input.tag-edit-input');
+    const tagRow = window.locator('#tag-manager-list [data-name="Mlitary"]');
+    await expect(tagRow).toBeVisible();
+    await tagRow.locator('.ps-edit').click();
+    const input = window.locator('#tag-manager-list .ps-label-input');
     await expect(input).toBeVisible();
     await input.fill('Military');
     await input.press('Enter');
-    await expect(window.locator('#tag-manager-list .tag[data-tag-name="Military"]')).toBeVisible();
-    await expect(window.locator('#tag-manager-list .tag[data-tag-name="Mlitary"]')).toHaveCount(0);
+    await expect(window.locator('#tag-manager-list [data-name="Military"]')).toBeVisible();
+    await expect(window.locator('#tag-manager-list [data-name="Mlitary"]')).toHaveCount(0);
 
     const updated = await getModelData(filePath);
     const names = (updated.tags || []).map((t) => (typeof t === 'string' ? t : t.name));
@@ -379,7 +379,7 @@ test.describe('Metadata and tags', () => {
     await expect(window.locator('#multi-edit-tags-button')).toBeAttached();
     await window.evaluate(() => document.getElementById('multi-edit-tags-button').click());
     await expect(window.locator('#tag-manager-dialog')).toBeVisible();
-    await expect(window.locator('#tag-manager-list .tag').first()).toBeVisible();
+    await expect(window.locator('#tag-manager-list .ps-label').first()).toBeVisible();
     await window.locator('#tag-manager-dialog button:has-text("Close")').click();
     await expect(window.locator('#tag-manager-dialog')).toBeHidden();
   });

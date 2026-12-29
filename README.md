@@ -43,8 +43,8 @@ The sections below are the upstream Printventory documentation. Where it says "P
 - **3D bundle preview**: Open every STL/3MF in a folder or ZIP in a single preview layout
 - **Send to Slicer from preview**: Open the current model or entire bundle in your configured slicer (new instance when already running)
 - **Search & Filter**: Real-time search by filename and filter by designer, folders, tags, print status, filament, parent model, or license
-- **Tag Manager**: Comprehensive tag management interface
-- **Metadata Editor**: Bulk metadata editing capabilities
+- **Tags and collections**: Add, rename, merge and delete them in one list, and open the models behind each name
+- **Designers and licenses**: Rename or merge a designer, parent model or license on every model at once
 - **Thumbnail Management**: Generate, regenerate, or purge model thumbnails
 
 ### User Interface
@@ -168,7 +168,7 @@ The STL Home setting allows automatic scanning of one or more directories on sta
 #### Setting STL Home in Server Mode
 
 1. Access the Printventory web interface at `http://<your-ip>:5000`
-2. Navigate to **Settings → STL Home**
+2. Navigate to **Settings → Library folders**
 3. Add each directory:
    - **Windows Server Mode**: Use UNC path format (e.g., `\\server\share\models`)
    - The path must be accessible from the server machine
@@ -193,7 +193,7 @@ To disable automatic scanning, remove every directory from the list and save. Th
 
 ### Getting Help
 
-For more information about Server Mode, use the **Help > Server Mode Info** menu item in the application, which provides detailed information and instructions including Docker deployment options.
+**Help > Server Mode Guide** in the application opens this section. Docker deployment is described further down.
 
 ## MCP Server
 
@@ -205,7 +205,7 @@ The transport is **Streamable HTTP** at `/mcp`.
 
 ### Desktop
 
-1. Open **Tools → MCP Server** (listed under Browser Extension)
+1. Open **Settings → MCP server**
 2. Enable **MCP Server** and Save — Printventory starts a localhost listener while the app is running (default port `5000`)
 3. Optional: **Settings → HTTPS / SSL** so the MCP listener uses `https://` (use `https://127.0.0.1:5000/mcp` in the client config)
 4. Copy the client config from the dialog into your MCP client
@@ -224,7 +224,7 @@ Disable MCP Server (or quit Printventory) to stop the listener.
 
 ### Docker / Server mode
 
-The MCP endpoint is always available while the server is running — there is no toggle. Open **Tools → MCP Server** for the URL and client config.
+The MCP endpoint is always available while the server is running — there is no toggle. Open **Settings → MCP server** for the URL and client config.
 
 ```
 http://<your-host>:5000/mcp
@@ -232,7 +232,7 @@ http://<your-host>:5000/mcp
 
 ### Tools
 
-Agents can call the library, tag, filament, print-history, thumbnail, DeDup, scan, metadata, slicer, and backup tools listed in **Tools → MCP Server**. Destructive actions (`remove_model`, `trash_file`, `move_files`) require `confirm: true`.
+Agents can call the library, tag, filament, print-history, thumbnail, DeDup, scan, metadata, slicer, and backup tools listed in **Settings → MCP server**. Destructive actions (`remove_model`, `trash_file`, `move_files`) require `confirm: true`.
 
 To generate thumbnails outside Printventory: list models with `get_models_missing_thumbnails`, open each `filePath` on disk, render an image, then call `set_thumbnail` with a PNG or JPEG data URL or raw base64. Pass `excludeIds` for models that cannot be rendered, and `offset` to page, so a batch of permanent failures does not stay at the front of the list. `node thumbnail-worker.js` does this with [stl-thumb](https://github.com/unlimitedbacon/stl-thumb), flattening 3MF files to STL first.
 
@@ -716,7 +716,7 @@ environment:
   - STL_HOME_EXCLUDE=/mnt/network-share/models/cache,/mnt/network-share/models/derivatives
 ```
 
-A single path still works (`STL_HOME=/mnt/network-share/models`). For several directories, separate paths with commas, semicolons, or newlines, or pass a JSON array. This configures STL Home when the container starts. The list is visible under **Settings → STL Home**.
+A single path still works (`STL_HOME=/mnt/network-share/models`). For several directories, separate paths with commas, semicolons, or newlines, or pass a JSON array. This configures STL Home when the container starts. The list is visible under **Settings → Library folders**.
 
 `STL_HOME` is saved when the directory list is still empty. After you change it in the web UI, that saved list is kept on restart unless `PRINTVENTORY_ENV_OVERRIDES_SETTINGS=1`.
 
@@ -726,7 +726,7 @@ A single path still works (`STL_HOME=/mnt/network-share/models`). For several di
 
 1. **Ensure your files are mounted** into the container (see [Path Mapping Guide](#path-mapping-guide) above)
 2. **Access the Printventory web interface** at `http://<your-server-ip>:5000` or `http://localhost:5000`
-3. **Navigate to Settings → STL Home**
+3. **Navigate to Settings → Library folders**
 4. **Add each directory using the container path format:**
    - Use Linux-style absolute paths (e.g., `/mnt/network-share/models`)
    - Each path must match a mounted volume in your Docker configuration
@@ -774,7 +774,7 @@ services:
 
 **Result:**
 - STL Home is automatically set to `/mnt/network-share/models` and `/mnt/network-share/archive` on container startup
-- The setting will be visible in **Settings → STL Home** in the web interface
+- The setting will be visible in **Settings → Library folders** in the web interface
 - Update Frequency can be configured via the web interface (default: 60 minutes)
 - This scans `Z:\models` and `Z:\archive` on the Windows host every 60 minutes (or your configured interval)
 

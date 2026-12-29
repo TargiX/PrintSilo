@@ -159,7 +159,9 @@ function aggregatePrintStats(db, options = {}) {
   if (hasTable(db, 'filaments') && hasColumn(db, 'filaments', 'price_per_kg')) {
     try {
       const filamentCost = require('./filament-cost');
-      librarySpend = filamentCost.librarySpend(db);
+      // The window shows one number; without a price on any filament there is nothing to show.
+      const spend = filamentCost.librarySpend(db);
+      librarySpend = spend.byFilament.length ? spend.total : null;
     } catch (_) {
       librarySpend = null;
     }

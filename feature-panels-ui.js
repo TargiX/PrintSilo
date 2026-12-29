@@ -550,9 +550,9 @@
           const el = document.querySelector(`.file-item[data-filepath="${CSS.escape(path)}"]`);
           id = Number(el?.dataset?.id);
         }
-        if (!id && path && window.electron.getModelDetails) {
+        if (!id && path && window.electron.getModel) {
           try {
-            const m = await window.electron.getModelDetails(path);
+            const m = await window.electron.getModel(path);
             id = Number(m?.id);
           } catch (_) { /* ignore */ }
         }

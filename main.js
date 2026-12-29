@@ -6873,6 +6873,7 @@ async function getAllFilamentsHandler() {
     return cachedPrepare(`
       SELECT
         f.id, f.name, f.vendor, f.material, f.color_hex, f.diameter, f.spoolman_id, f.source,
+        f.price_per_kg, f.spool_weight_g, f.remaining_weight_g, f.low_stock_g,
         COUNT(DISTINCT mf.model_id) as model_count
       FROM filaments f
       LEFT JOIN model_filaments mf ON f.id = mf.filament_id

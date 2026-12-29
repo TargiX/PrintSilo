@@ -55,14 +55,14 @@ const guidePages = [
       </div>
       <div class="guide-later-card">
         <h4>Tidy the library</h4>
-        <p><strong>De-Dup</strong> checks the whole library or just the current view. <strong>Organize Library</strong> copies models into folders you choose. <strong>Backup/Restore</strong> can run on a schedule.</p>
+        <p><strong>De-Dup</strong> checks the whole library or just the current view. <strong>Organize Library</strong> copies models into folders you choose. <strong>Backup</strong> can run on a schedule.</p>
       </div>
       <div class="guide-later-card">
         <h4>Tags that write themselves</h4>
         <p>New scans can tag a model from its folder names. <strong>Settings → AI Config</strong> turns on suggestions, and right-click <strong>Tag from Folder</strong> copies those names with no AI. <strong>Tag Manager</strong> renames a tag everywhere.</p>
       </div>
     </div>
-    <p class="guide-closer"><strong>Help → Keyboard Shortcuts</strong> and <strong>Help → FAQ</strong> cover the rest.</p>`,
+    <p class="guide-closer"><strong>Help → Keyboard Shortcuts</strong> covers the rest, and <strong>Help → Report a Problem</strong> reaches us.</p>`,
     image: ""
   }
 ];

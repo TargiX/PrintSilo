@@ -105,7 +105,7 @@
         text.textContent = 'Your models will show up here.';
       } else if (scanned) {
         title.textContent = 'No models in that folder';
-        text.textContent = 'PrintSilo looks for STL and 3MF files. You can turn on more formats in Settings > File Type.';
+        text.textContent = 'PrintSilo looks for STL and 3MF files. You can turn on more formats in Settings > File types.';
         button.textContent = 'Try another folder';
       } else {
         title.textContent = 'No models yet';

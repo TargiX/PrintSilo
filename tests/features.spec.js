@@ -72,6 +72,25 @@ test.describe('Printventory features', () => {
     expect(invertClipped).toBe(false);
   });
 
+  // PrintSilo: the filters that are on are pills in the search field, and typing offers more.
+  test('Filtering: a filter is picked in the search field', async () => {
+    const input = window.locator('#search-filter-input');
+    const pills = window.locator('.ps-search .filter-pill');
+    await input.click();
+    await expect(window.locator('#ps-search-menu')).toBeVisible();
+    await input.pressSequentially('unpri');
+    await expect(window.locator('.ps-search-option', { hasText: 'Unprinted' })).toBeVisible();
+    await input.press('ArrowDown');
+    await input.press('Enter');
+    await expect(pills).toHaveCount(1);
+    await expect(window.locator('#printed-select')).toHaveValue('unprinted');
+    await expect(input).toHaveValue('');
+    await input.press('Backspace');
+    await expect(pills).toHaveCount(0);
+    await expect(window.locator('#printed-select')).toHaveValue('all');
+    await input.press('Escape');
+  });
+
   // PrintSilo: the folder rail is the one folder navigator on desktop (the sidebar
   // dropdown and its popover tree are hidden).
   test('Folders: folder rail opens from the Folders control', async () => {

@@ -13,7 +13,7 @@
     const cmds = [
       { id: 'scan', label: 'Scan a folder', run: () => document.getElementById('scan-button')?.click() || document.getElementById('scan-directory-button')?.click() },
       { id: 'settings', label: 'Open Settings', run: () => window.electron?.openSettings?.() || document.getElementById('settings-button')?.click() },
-      { id: 'tags', label: 'Open Tag Manager', run: () => window.electron?.openTagManager?.() || document.getElementById('tag-button')?.click() },
+      { id: 'tags', label: 'Tags', run: () => window.electron?.openTagManager?.() || document.getElementById('tag-button')?.click() },
       { id: 'collections', label: 'Collections', run: () => window.CollectionsUI?.openManager?.() },
       { id: 'save-search', label: 'Save current search', run: () => window.SavedSearchesUI?.saveCurrent?.() },
       { id: 'print-queue', label: 'Print Queue', run: () => window.PrintQueueUI?.openBoard?.() },

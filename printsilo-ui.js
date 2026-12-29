@@ -337,7 +337,7 @@
     window.autoSaveMultipleModels = guarded;
   }
 
-  // Multi-edit head: the count and Select all / Clear / Done on one row instead of three
+  // Multi-edit head: the count with Done, then Select all and Clear, instead of three
   // stacked full-width buttons, plus one line saying edits save immediately.
   function compactMultiEditHead() {
     const panel = document.getElementById('multi-edit-panel');
@@ -351,8 +351,8 @@
     const actions = document.createElement('div');
     actions.className = 'ps-multi-actions';
     panel.insertBefore(head, done);
-    head.append(count, actions);
-    actions.append(selectAll, clear, done);
+    head.append(count, done);
+    actions.append(selectAll, clear);
     selectAll.textContent = 'Select all';
     clear.textContent = 'Clear';
     done.textContent = 'Done';
@@ -361,7 +361,38 @@
     note.textContent = 'Changes save to all selected models at once.';
     const heading = panel.querySelector('h3 .mobile-details-heading');
     if (heading && /multi-edit/i.test(heading.textContent)) heading.textContent = 'Selection';
-    head.insertAdjacentElement('afterend', note);
+    head.after(note, actions);
+    const wording = { 'multi-tag-remove-select': 'Remove a tag', 'multi-filament-remove-select': 'Remove a filament' };
+    panel.querySelectorAll('label[for$="-remove-select"]').forEach((label) => { label.textContent = wording[label.htmlFor]; });
+  }
+
+  // "Maintenance: Workshop A1: Clean the plate (due 2026-12-28 12:28:54)" is a line for a
+  // log. The job comes first, then the printer and the day; a press opens the reminders.
+  function readableMaintenance() {
+    const banner = document.getElementById('maintenance-banner');
+    if (!banner) return;
+    new MutationObserver(() => {
+      const text = banner.querySelector(':scope > span');
+      const [, printer, job, due] = text?.textContent.match(/^Maintenance: ([^]*?): ([^]*?)(?: \(due ([^)]*)\))?$/) || [];
+      if (!printer) return;
+      const day = due && new Date(due.replace(' ', 'T'));
+      const when = day && !Number.isNaN(day.getTime()) ? `due ${day.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : due && `due ${due}`;
+      const open = Object.assign(document.createElement('button'), { type: 'button', className: 'ps-due', title: 'Open maintenance' });
+      open.append(Object.assign(document.createElement('strong'), { textContent: job }), [printer, when].filter(Boolean).join(' · '));
+      open.addEventListener('click', () => window.openPrinterManagement?.({ tab: 'maintenance' }));
+      text.replaceWith(open);
+    }).observe(banner, { childList: true });
+  }
+
+  // Print history: "🖨️ FDM Workshop A1 (A1)" reads as the printer's name.
+  function plainPrintHistory() {
+    const list = document.getElementById('print-history-list');
+    if (!list) return;
+    new MutationObserver(() => list.querySelectorAll('.print-history-printer:not(.ps-plain)').forEach((line) => {
+      line.classList.add('ps-plain');
+      line.querySelector('.print-history-printer-type')?.remove();
+      line.textContent = line.textContent.replace(/^[^\p{L}\p{N}]+/u, '').trim();
+    })).observe(list, { childList: true });
   }
 
   // Shift-click selects every card between the last clicked one and this one.
@@ -456,6 +487,8 @@
   function init() {
     guardBulkEdits();
     compactMultiEditHead();
+    readableMaintenance();
+    plainPrintHistory();
     shiftRangeSelect();
     quietEqualCounts();
     selectButton();

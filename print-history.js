@@ -406,6 +406,7 @@
     if (!dialog) return;
     logDialogFilePaths = Array.isArray(filePaths) ? filePaths.filter(Boolean) : [];
     if (!logDialogFilePaths.length) return;
+    dialog.dataset.files = JSON.stringify(logDialogFilePaths); // printsilo-queue.js names them
 
     const title = document.getElementById('log-print-title');
     if (title) {

@@ -235,7 +235,9 @@ async function expectMinTotalCount(page, minCount, timeoutMs = 60000) {
 async function clearAllFilters(page) {
   const clearAll = page.locator('#clear-all-filters-button, .clear-filter-button').first();
   if (await clearAll.isVisible().catch(() => false)) {
-    await clearAll.click({ force: true });
+    // PrintSilo: with a model open the button may be scrolled under the pinned tabs, and a
+    // forced click lands on whatever is on top.
+    await clearAll.evaluate((button) => button.click());
     await page.waitForTimeout(600);
     await applyFilters(page);
     return;

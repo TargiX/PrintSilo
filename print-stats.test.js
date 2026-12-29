@@ -51,4 +51,18 @@ test('aggregatePrintStats with seeded events', () => {
   db.close();
 });
 
+test('librarySpend is one number, or null while no filament has a price', () => {
+  const db = new Database(':memory:');
+  db.prepare('CREATE TABLE models (id INTEGER PRIMARY KEY AUTOINCREMENT, filePath TEXT, fileName TEXT, thumbnail TEXT, printed INTEGER DEFAULT 0)').run();
+  printEvents.ensurePrintLifecycleSchema
+    ? printEvents.ensurePrintLifecycleSchema(db)
+    : printEvents.migratePrintLifecycle(db);
+  require('./filament-cost').ensureSchema(db);
+  db.prepare("INSERT INTO filaments (name) VALUES ('No price')").run();
+  assert.equal(printStats.aggregatePrintStats(db).librarySpend, null);
+  db.prepare("INSERT INTO filaments (name, price_per_kg, spool_weight_g, remaining_weight_g) VALUES ('PLA', 20, 1000, 750)").run();
+  assert.equal(printStats.aggregatePrintStats(db).librarySpend, 5);
+  db.close();
+});
+
 console.log('print-stats tests done');

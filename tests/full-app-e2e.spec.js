@@ -289,7 +289,8 @@ test.describe('Printventory full application E2E', () => {
   });
 
   test('Filter: searchable list dialog opens for designer', async () => {
-    await window.locator('.list-button[data-field="designer"][data-target="designer-select"]').click();
+    // PrintSilo hides this button (the search field lists designers); the window behind it still works.
+    await window.evaluate(() => document.querySelector('.list-button[data-field="designer"][data-target="designer-select"]').click());
     await expect(window.locator('#searchable-list-dialog')).toBeVisible();
     await expect(window.locator('#searchable-list-items')).toBeVisible();
     await closeDialog(window, 'searchable-list-dialog', '#searchable-list-cancel');
@@ -636,22 +637,23 @@ test.describe('Printventory full application E2E', () => {
   test('Tools: Tag Manager create and search', async () => {
     await openDialog(window, 'tag-manager-dialog');
     await expect(window.locator('#tag-manager-dialog')).toBeVisible();
-    await window.locator('#new-tag-manager-name').fill('manager-e2e-tag');
     await window.locator('#add-tag-manager-button').click();
+    await window.locator('#new-tag-manager-name').fill('manager-e2e-tag');
+    await window.locator('#new-tag-manager-name').press('Enter');
     await window.waitForTimeout(400);
     await window.locator('#tag-manager-search').fill('manager-e2e');
     await window.waitForTimeout(300);
     await expect(window.locator('#tag-manager-dialog')).toContainText('manager-e2e-tag');
 
-    const created = window.locator('#tag-manager-list .tag[data-tag-name="manager-e2e-tag"]');
+    const created = window.locator('#tag-manager-list [data-name="manager-e2e-tag"]');
     await expect(created).toBeVisible();
-    await created.locator('.tag-text').click();
-    const editInput = created.locator('input.tag-edit-input');
+    await created.locator('.ps-edit').click();
+    const editInput = window.locator('#tag-manager-list .ps-label-input');
     await expect(editInput).toBeVisible();
     await editInput.fill('manager-e2e-renamed');
     await editInput.press('Enter');
-    await expect(window.locator('#tag-manager-list .tag[data-tag-name="manager-e2e-renamed"]')).toBeVisible();
-    await expect(window.locator('#tag-manager-list .tag[data-tag-name="manager-e2e-tag"]')).toHaveCount(0);
+    await expect(window.locator('#tag-manager-list [data-name="manager-e2e-renamed"]')).toBeVisible();
+    await expect(window.locator('#tag-manager-list [data-name="manager-e2e-tag"]')).toHaveCount(0);
 
     await closeDialog(window, 'tag-manager-dialog', 'button:has-text("Close")');
   });
@@ -730,7 +732,7 @@ test.describe('Printventory full application E2E', () => {
   test('Tools: Browser Extension, MCP Server; Settings: Theme, Performance, STL Home, Slicer, AI Config', async () => {
     const dialogs = [
       { id: 'settings-dialog', cancel: '#cancel-settings', extra: '#ui-theme' },
-      { id: 'performance-settings-dialog', cancel: '#cancel-performance-settings', extra: '#max-file-size' },
+      { id: 'file-type-settings-dialog', cancel: '#cancel-file-type-settings', extra: '#max-file-size' }, // Performance
       { id: 'stl-home-dialog', cancel: '#cancel-stl-home-button', extra: '#stl-home-directories-list' },
       { id: 'slicer-dialog', cancel: '#cancel-slicer-settings', extra: '#add-slicer-button' },
       { id: 'browser-extension-settings-dialog', cancel: '#cancel-browser-extension-settings', extra: '#extension-inbox-directory' },

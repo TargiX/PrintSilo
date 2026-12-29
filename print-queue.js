@@ -34,7 +34,7 @@ function getQueueBoard(db, { limitPerColumn = 200 } = {}) {
         FROM models
         WHERE COALESCE(print_status, 'unprinted') = ?
         ${filter}
-        ORDER BY fileName COLLATE NOCASE ASC
+        ORDER BY ${status === 'printed' ? 'last_printed_at DESC, ' : ''}fileName COLLATE NOCASE ASC
         LIMIT ?
       `).all(status, limit);
     } catch (_) {

@@ -99,12 +99,12 @@ test.describe('Scan then menu and button checks', () => {
   });
 
   test('Settings > Performance: dialog and buttons', async () => {
+    // PrintSilo: its one field is part of File types in the Settings window.
     await openDialog('performance-settings-dialog');
-    await expect(window.locator('#performance-settings-dialog')).toBeVisible();
-    await expect(window.locator('#save-performance-settings')).toBeVisible();
-    await expect(window.locator('#cancel-performance-settings')).toBeVisible();
+    await expect(window.locator('#file-type-settings-dialog')).toBeVisible();
+    await expect(window.locator('#save-file-type-settings')).toBeVisible();
     await expect(window.locator('#max-file-size')).toBeVisible();
-    await closeDialog('performance-settings-dialog', 'button#cancel-performance-settings');
+    await closeDialog('file-type-settings-dialog', 'button#cancel-file-type-settings');
   });
 
   test('Settings > Slicer Path: dialog and buttons', async () => {
@@ -212,10 +212,13 @@ test.describe('Scan then menu and button checks', () => {
     await expect(window.locator('#spoolman-url')).toBeHidden();
     await expect(window.locator('#spoolman-test-button')).toBeHidden();
     await expect(window.locator('#spoolman-sync-button')).toBeHidden();
+    // PrintSilo: the form and Spoolman are windows of their own over the list.
+    await window.locator('#cancel-filament-manager-button').click();
     await window.locator('#spoolman-setup-toggle').click();
     await expect(window.locator('#spoolman-url')).toBeVisible();
     await expect(window.locator('#spoolman-test-button')).toBeVisible();
     await expect(window.locator('#spoolman-sync-button')).toBeVisible();
+    await window.locator('#ps-spoolman .ps-dlg-close').click();
     await expect(window.locator('#filament-manager-fullscreen-toggle')).toBeVisible();
     await expect(window.locator('#filament-manager-fullscreen-toggle .fullscreen-icon-expand')).toBeVisible();
     const filamentToggleBox = await window.locator('#filament-manager-fullscreen-toggle').boundingBox();
@@ -245,6 +248,7 @@ test.describe('Scan then menu and button checks', () => {
     await expect(window.locator('#parts-stock-close')).toBeVisible();
     await expect(window.locator('#parts-stock-fullscreen-toggle')).toBeVisible();
     await expect(window.locator('#parts-stock-fullscreen-toggle .fullscreen-icon-expand')).toBeVisible();
+    await window.locator('#parts-stock-cancel-edit').click(); // PrintSilo: the form is a window over the list
     const partsToggleBox = await window.locator('#parts-stock-fullscreen-toggle').boundingBox();
     expect(partsToggleBox.width).toBeCloseTo(28, 0);
     expect(partsToggleBox.height).toBeCloseTo(28, 0);
@@ -253,6 +257,7 @@ test.describe('Scan then menu and button checks', () => {
     await expect(window.locator('#parts-stock-fullscreen-toggle .fullscreen-icon-shrink')).toBeVisible();
     await window.locator('#parts-stock-fullscreen-toggle').click();
     await expect(window.locator('#parts-stock-dialog')).not.toHaveClass(/modal-fullscreen/);
+    await window.locator('#parts-stock-toggle-add-btn').click();
 
     const name = `menu-m3-${Date.now()}`;
     await window.locator('#parts-stock-name').fill(name);
@@ -295,7 +300,7 @@ test.describe('Scan then menu and button checks', () => {
     await window.locator('#printer-toggle-add-btn').click();
     await expect(window.locator('#printer-form-body')).toBeVisible();
     await expect(window.locator('#printer-form-nickname')).toBeVisible();
-    await window.locator('#printer-toggle-add-btn').click();
+    await window.locator('#printer-form-cancel').click(); // PrintSilo: the form is a window over the list
     await expect(window.locator('#printer-form-body')).toBeHidden();
 
     await expect(window.locator('#printer-management-fullscreen-toggle')).toBeVisible();
@@ -318,7 +323,6 @@ test.describe('Scan then menu and button checks', () => {
     await expect(window.locator('#add-tag-manager-button')).toBeVisible();
     await expect(window.locator('#tag-manager-search')).toBeVisible();
     await expect(window.locator('#clear-tag-search')).toBeVisible();
-    await expect(window.locator('#tag-manager-dialog')).toContainText('Click a tag to rename');
     await expect(window.locator('#tag-manager-fullscreen-toggle')).toBeVisible();
     await expect(window.locator('#tag-manager-fullscreen-toggle .fullscreen-icon-expand')).toBeVisible();
 
