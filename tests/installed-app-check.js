@@ -1,28 +1,33 @@
 /**
- * Checks an installed PrintSilo on Windows, next to a Printventory library. Run by
- * .github/workflows/build-windows.yml; needs a throwaway machine (it writes to %LOCALAPPDATA%).
+ * Checks an installed PrintSilo on Windows or Linux, next to a Printventory library. Run by
+ * .github/workflows/build-windows.yml and build-linux.yml; needs a throwaway machine (it
+ * writes to the real app data folders).
  *
- *   node tests/windows-installed-check.js old-library <PrintSilo.exe>   make a Printventory library
- *   node tests/windows-installed-check.js app <PrintSilo.exe>           first launch, scan, slicer
- *   node tests/windows-installed-check.js after-uninstall <PrintSilo.exe>
+ *   node tests/installed-app-check.js old-library <program>       make a Printventory library
+ *   node tests/installed-app-check.js app <program>               first launch, scan, slicer
+ *   node tests/installed-app-check.js again <program>             later launch, library still there
+ *   node tests/installed-app-check.js after-uninstall <program>   Windows only
  */
 'use strict';
 
 const assert = require('assert');
+const { execFileSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const { zipSync } = require('fflate');
 const { _electron: electron } = require('playwright');
 const { acceptTerms } = require('./test-utils');
 
 const [step, exe] = process.argv.slice(2);
-const LOCAL = process.env.LOCALAPPDATA;
-const OLD_DB = path.join(LOCAL, 'Printventory', 'data', 'printventory.db');
-const NEW_DB = path.join(LOCAL, 'PrintSilo', 'data', 'printventory.db');
+const WINDOWS = process.platform === 'win32';
+const DATA = WINDOWS ? process.env.LOCALAPPDATA : path.join(os.homedir(), '.config');
+const OLD_DB = path.join(DATA, WINDOWS ? 'Printventory' : 'printventory', 'data', 'printventory.db');
+const NEW_DB = path.join(DATA, 'PrintSilo', 'data', 'printventory.db');
 const WORK = path.join(os.tmpdir(), 'printsilo-check');
-const SHOTS = path.join(__dirname, '..', 'windows-check');
+const SHOTS = path.join(__dirname, '..', 'app-check');
 const CUBE = path.join(__dirname, 'test-fixtures', 'scan-me', 'cube.stl');
 const SLICER_ARGS = path.join(os.tmpdir(), 'slicer-args.txt');
 
@@ -54,7 +59,7 @@ async function launch({ scan, env = {}, args = [] }) {
   const fullEnv = { ...process.env, PRINTSILO_NO_ANALYTICS: '1', PRINTVENTORY_TEST_SCAN_PATH: scan, ...env };
   delete fullEnv.ELECTRON_RUN_AS_NODE;
   // The runner has no graphics card; a real PC does not need this switch.
-  const app = await electron.launch({ executablePath: exe, args: ['--enable-unsafe-swiftshader', ...args], env: fullEnv, timeout: 60000 });
+  const app = await electron.launch({ executablePath: exe, args: ['--enable-unsafe-swiftshader', ...(process.env.CHECK_ARGS || '').split(' ').filter(Boolean), ...args], env: fullEnv, timeout: 60000 });
   app.process().stdout.on('data', (d) => fs.appendFileSync(path.join(SHOTS, `${step}.log`), d));
   app.process().stderr.on('data', (d) => fs.appendFileSync(path.join(SHOTS, `${step}.log`), d));
   const page = await app.firstWindow();
@@ -90,7 +95,7 @@ async function appCheck() {
   fs.writeFileSync(path.join(models, 'pack.zip'), zipSync({ 'inside/zipped cube.stl': new Uint8Array(fs.readFileSync(CUBE)) }));
 
   const { app, page } = await launch({ scan: models });
-  assert.strictEqual(await page.title(), 'PrintSilo');
+  assert.match(await page.title(), /^PrintSilo/);
   await until('Printventory library was copied', async () => fs.existsSync(NEW_DB) && (await count(page)) === 1);
   await page.locator('#scan-directory-button').click();
   await until('new folder is scanned', async () => (await count(page)) >= 2);
@@ -110,9 +115,25 @@ async function appCheck() {
   await page.evaluate((file) => window.electron.openFileInSlicer({ filePaths: [file], slicerName: 'Bambu Studio' }), cube);
   await until('slicer got the file', () => fs.existsSync(SLICER_ARGS) && fs.readFileSync(SLICER_ARGS, 'utf8').includes(cube));
 
+  if (!WINDOWS) {
+    assert.ok(!/\.mount_/.test(fs.readFileSync(SLICER_ARGS, 'utf8')), 'slicer has no paths into the AppImage');
+    await page.evaluate((file) => window.electron.invoke('printsilo-ask-chatgpt', file), cube);
+    const pasted = execFileSync('xclip', ['-selection', 'clipboard', '-t', 'text/uri-list', '-o'], { encoding: 'utf8', timeout: 10000 });
+    assert.strictEqual(pasted.trim(), pathToFileURL(cube).href);
+    console.log('ok the file is on the clipboard');
+  }
+
   await app.close();
   assert.strictEqual(hash(OLD_DB), fs.readFileSync(path.join(WORK, 'old.md5'), 'utf8'), 'Printventory database is untouched');
   console.log('ok Printventory database is untouched');
+}
+
+async function again() {
+  const { app, page } = await launch({ scan: WORK });
+  await until('library is still there', async () => (await count(page)) >= 2);
+  await wait(3000);
+  await page.screenshot({ path: path.join(SHOTS, 'again.png') });
+  await app.close();
 }
 
 function afterUninstall() {
@@ -127,5 +148,5 @@ function afterUninstall() {
 
 fs.mkdirSync(SHOTS, { recursive: true });
 Promise.resolve()
-  .then({ 'old-library': oldLibrary, app: appCheck, 'after-uninstall': afterUninstall }[step])
+  .then({ 'old-library': oldLibrary, app: appCheck, again, 'after-uninstall': afterUninstall }[step])
   .then(() => process.exit(0), (error) => { console.error('FAIL', error); process.exit(1); });

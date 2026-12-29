@@ -69,10 +69,10 @@ jobs:
           [IO.File]::AppendAllText($env:GITHUB_ENV, "SETUP=$setup`nEXE=$exe`n")
 
       - name: Make a Printventory library
-        run: node tests/windows-installed-check.js old-library $env:EXE
+        run: node tests/installed-app-check.js old-library $env:EXE
 
       - name: First launch, scan, thumbnail, slicer
-        run: node tests/windows-installed-check.js app $env:EXE
+        run: node tests/installed-app-check.js app $env:EXE
 
       - name: Copy a file for ChatGPT
         run: |
@@ -91,7 +91,7 @@ jobs:
           if (-not (Test-Path $env:EXE)) { throw 'Update lost the app' }
           $dir = Split-Path $env:EXE
           Start-Process "$dir\Uninstall PrintSilo.exe" -ArgumentList '/S',"_?=$dir" -Wait
-          node tests/windows-installed-check.js after-uninstall $env:EXE
+          node tests/installed-app-check.js after-uninstall $env:EXE
           if ($LASTEXITCODE) { exit 1 }
           schtasks /Query /TN "Printventory\Database Backup"
           if ($LASTEXITCODE) { throw 'Printventory backup task is gone' }
@@ -100,4 +100,4 @@ jobs:
         if: always()
         with:
           name: windows-check
-          path: windows-check
+          path: app-check

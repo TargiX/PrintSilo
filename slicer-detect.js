@@ -6,17 +6,17 @@ const path = require('path');
 
 // GUI slicers only. Console/engine binaries are skipped by name before these rules run.
 const SLICER_RULES = [
-  { id: 'bambu-studio', name: 'Bambu Studio', stems: ['bambu-studio', 'bambustudio', 'bambu studio'] },
+  { id: 'bambu-studio', name: 'Bambu Studio', stems: ['bambu-studio', 'bambustudio', 'bambu studio', 'bambu_studio', 'com.bambulab.bambustudio'] },
   {
     id: 'snapmaker-orca',
     name: 'Snapmaker Orca',
-    stems: ['snapmaker-orca', 'snapmaker orca', 'snapmakerorca', 'orca-slicer', 'orcaslicer'],
+    stems: ['snapmaker-orca', 'snapmaker orca', 'snapmaker_orca', 'snapmakerorca', 'orca-slicer', 'orcaslicer'],
     pathIncludes: 'snapmaker'
   },
   {
     id: 'orca-slicer',
     name: 'OrcaSlicer',
-    stems: ['orca-slicer', 'orcaslicer', 'com.softfever3d.orcaslicer', 'io.github.softfever.orcaslicer'],
+    stems: ['orca-slicer', 'orcaslicer', 'com.orcaslicer.orcaslicer', 'com.softfever3d.orcaslicer', 'io.github.softfever.orcaslicer'],
     pathExcludes: 'snapmaker'
   },
   { id: 'prusaslicer', name: 'PrusaSlicer', stems: ['prusa-slicer', 'prusaslicer', 'com.prusa3d.prusaslicer'] },
@@ -25,7 +25,7 @@ const SLICER_RULES = [
   {
     id: 'cura',
     name: 'UltiMaker Cura',
-    stems: ['ultimaker-cura', 'ultimaker cura', 'cura'],
+    stems: ['ultimaker-cura', 'ultimaker cura', 'cura', 'com.ultimaker.cura'],
     pathIncludesAny: ['ultimaker', 'cura']
   },
   { id: 'creality-print', name: 'Creality Print', stems: ['crealityprint', 'creality-print', 'creality print', 'crealityprint5'] },
@@ -55,6 +55,9 @@ const LINUX_BIN_NAMES = [
 ];
 
 const FLATPAK_IDS = [
+  'com.bambulab.BambuStudio',
+  'com.orcaslicer.OrcaSlicer',
+  'com.ultimaker.cura',
   'com.prusa3d.PrusaSlicer',
   'com.softfever3d.OrcaSlicer',
   'io.github.softfever.OrcaSlicer'
@@ -194,6 +197,18 @@ function defaultCandidatePaths(platform, env, home) {
   return candidates;
 }
 
+/** Linux: folders where people keep AppImages; the file lies there itself, with no folder of its own. */
+function appImagePaths(home, readdirSync) {
+  return ['Applications', 'AppImages', 'Downloads', 'Desktop', path.join('.local', 'bin')].flatMap((name) => {
+    const dir = path.join(home, name);
+    try {
+      return readdirSync(dir).filter((file) => /\.appimage$/i.test(file)).map((file) => path.join(dir, file));
+    } catch (_) {
+      return [];
+    }
+  });
+}
+
 function shouldEnterDir(name) {
   if (!name || SKIP_DIRS.has(name.toLowerCase())) return false;
   if (name.toLowerCase() === 'programs') return true;
@@ -315,7 +330,7 @@ function detectInstalledSlicers(options = {}) {
     : defaultScanRoots(platform, env, home);
   const candidatePaths = options.candidatePaths !== undefined
     ? options.candidatePaths
-    : defaultCandidatePaths(platform, env, home);
+    : [...defaultCandidatePaths(platform, env, home), ...(platform === 'linux' ? appImagePaths(home, readdirSync) : [])];
 
   const found = [];
   const seen = new Set();

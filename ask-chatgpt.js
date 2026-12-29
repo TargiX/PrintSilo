@@ -13,6 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const { pathToFileURL } = require('url');
 
 const MESH_EXT = new Set(['.stl', '.3mf', '.obj', '.ply', '.step', '.stp', '.igs', '.iges']);
 const CHATGPT_APPS = ['/Applications/ChatGPT.app', path.join(require('os').homedir(), 'Applications/ChatGPT.app')];
@@ -60,7 +61,7 @@ async function copyFileToClipboard(clipboard, filePath) {
     clipboard.writeText(filePath);
     return false;
   }
-  clipboard.writeBuffer('text/uri-list', Buffer.from(`file://${encodeURI(filePath)}\r\n`, 'utf8'));
+  clipboard.writeBuffer('text/uri-list', Buffer.from(`${pathToFileURL(filePath).href}\r\n`, 'utf8'));
   return true;
 }
 

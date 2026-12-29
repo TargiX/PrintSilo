@@ -8304,7 +8304,7 @@ async function syncLinuxScheduledBackupTask(enable, frequency, time) {
     return;
   }
   await fs.promises.mkdir(dir, { recursive: true });
-  await fs.promises.writeFile(servicePath, scheduledBackup.systemdService({ exePath: process.execPath }), 'utf8');
+  await fs.promises.writeFile(servicePath, scheduledBackup.systemdService({ exePath: scheduledBackup.linuxExePath(process.env, process.execPath) }), 'utf8');
   await fs.promises.writeFile(timerPath, scheduledBackup.systemdTimer({ frequency, time }), 'utf8');
   await execFileAsync('systemctl', ['--user', 'daemon-reload']);
   await execFileAsync('systemctl', ['--user', 'enable', '--now', `${unit}.timer`]);

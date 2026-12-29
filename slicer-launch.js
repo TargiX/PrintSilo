@@ -150,6 +150,23 @@ function invalidSlicerPathError(slicerPath, name) {
   return error;
 }
 
+/**
+ * Environment for another program. The AppImage launcher points library and data paths into
+ * PrintSilo's own mount; a slicer started with them could load the wrong libraries.
+ */
+function launchEnv(env = process.env) {
+  if (!env.APPDIR) return env;
+  const clean = { ...env };
+  ['PATH', 'LD_LIBRARY_PATH', 'XDG_DATA_DIRS', 'GSETTINGS_SCHEMA_DIR'].forEach((key) => {
+    if (clean[key] == null) return;
+    const kept = clean[key].split(':').filter((dir) => dir && !dir.startsWith(env.APPDIR));
+    if (kept.length) clean[key] = kept.join(':');
+    else delete clean[key];
+  });
+  ['APPDIR', 'APPIMAGE', 'ARGV0', 'OWD'].forEach((key) => { delete clean[key]; });
+  return clean;
+}
+
 function launchSlicerProcess(spec, options = {}) {
   const invalid = invalidSlicerPathError(options.slicerPath || spec.command, options.name);
   if (invalid) return Promise.reject(invalid);
@@ -158,7 +175,8 @@ function launchSlicerProcess(spec, options = {}) {
   const child = spawn(spec.command, spec.args || [], {
     detached: true,
     stdio: 'ignore',
-    windowsHide: false
+    windowsHide: false,
+    env: launchEnv()
   });
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -177,6 +195,7 @@ function launchSlicerProcess(spec, options = {}) {
 }
 
 module.exports = {
+  launchEnv,
   splitCommandTokens,
   escapeShellArg,
   slicerSupportsSingleInstanceFlag,

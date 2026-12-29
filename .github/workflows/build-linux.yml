@@ -1,0 +1,80 @@
+# PrintSilo: Linux AppImage and .deb, checked on a clean Ubuntu next to a Printventory
+# library. The files are kept as a run artifact; nothing is published.
+name: Build Linux
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows-build]
+
+permissions:
+  contents: read
+
+env:
+  PRINTSILO_NO_ANALYTICS: '1'
+
+jobs:
+  build:
+    # The older Ubuntu on purpose: a native module built here also runs on newer systems.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Unit tests
+        run: |
+          node --test tests/printsilo-paths.test.js tests/printsilo-analytics.test.js tests/printsilo-bed.test.js tests/printsilo-dedupe.test.js
+          for t in slicer-detect slicer-launch scheduled-backup path-display folder-tree-lib organize-library delete-model-file scan-skip; do node $t.test.js; done
+      - run: npm run build:linux:internal -- --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PrintSilo-Linux
+          path: |
+            dist/*.AppImage
+            dist/*.deb
+          if-no-files-found: error
+
+  check:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: PrintSilo-Linux
+          path: dist
+      - name: Set up a desktop, a stand-in slicer and a stand-in browser
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb xclip libfuse2t64
+          # Ubuntu's default for desktops; it breaks apps that need the Chromium sandbox.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          printf '#!/bin/sh\nprintf "%%s\\n" "$@" "$PATH" "$LD_LIBRARY_PATH" "$XDG_DATA_DIRS" > /tmp/slicer-args.txt\n' | sudo tee /usr/local/bin/bambu-studio
+          printf '#!/bin/sh\nexit 0\n' | sudo tee /usr/local/bin/xdg-open
+          sudo chmod +x /usr/local/bin/bambu-studio /usr/local/bin/xdg-open
+          chmod +x dist/*.AppImage
+          echo "APPIMAGE_FILE=$(realpath dist/*.AppImage)" >> "$GITHUB_ENV"
+      - name: Make a Printventory library
+        run: xvfb-run -a -s '-screen 0 1440x900x24' node tests/installed-app-check.js old-library "$APPIMAGE_FILE"
+      - name: AppImage - first launch, scan, thumbnail, slicer, clipboard
+        run: xvfb-run -a -s '-screen 0 1440x900x24' node tests/installed-app-check.js app "$APPIMAGE_FILE"
+      - name: deb - install and open the same library
+        run: |
+          sudo apt-get install -yq ./dist/*.deb
+          grep -H '^Exec' /usr/share/applications/printsilo.desktop
+          CHECK_ARGS=--no-sandbox xvfb-run -a -s '-screen 0 1440x900x24' node tests/installed-app-check.js again /opt/PrintSilo/printsilo
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-check
+          path: app-check

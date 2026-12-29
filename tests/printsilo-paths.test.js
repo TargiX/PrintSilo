@@ -7,6 +7,8 @@ const path = require('path');
 const { databaseDir, seedFromPrintventory } = require('../printsilo-paths');
 const { releaseVersion } = require('../brand');
 const scheduledBackup = require('../scheduled-backup');
+const { launchEnv } = require('../slicer-launch');
+const { detectInstalledSlicers } = require('../slicer-detect');
 
 function machine(platform) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'printsilo-paths-'));
@@ -57,15 +59,40 @@ test('no Printventory: nothing to copy', () => {
   fs.rmSync(m.root, { recursive: true });
 });
 
-test('Windows hears about a release only when it has an installer', () => {
+test('Windows and Linux hear about a release only when it has a file for them', () => {
   const mac = { tag_name: 'v3.1.0', assets: [{ name: 'PrintSilo-3.1.0-universal.dmg' }] };
   const both = { tag_name: 'v3.1.0', assets: [...mac.assets, { name: 'PrintSilo-Setup-3.1.0.exe' }] };
   assert.strictEqual(releaseVersion(mac, 'darwin'), '3.1.0');
   assert.strictEqual(releaseVersion(mac, 'win32'), null);
   assert.strictEqual(releaseVersion(both, 'win32'), '3.1.0');
+  assert.strictEqual(releaseVersion(both, 'linux'), null);
+  assert.strictEqual(releaseVersion({ tag_name: 'v3.1.0', assets: [{ name: 'PrintSilo-3.1.0-x86_64.AppImage' }] }, 'linux'), '3.1.0');
   assert.strictEqual(releaseVersion({}, 'darwin'), null);
 });
 
 test('the Windows backup task is not the one Printventory uses', () => {
   assert.strictEqual(scheduledBackup.WINDOWS_TASK_NAME, 'PrintSilo\\Database Backup');
+});
+
+test('Linux: own backup unit, started from the AppImage file and not from its mount', () => {
+  assert.strictEqual(scheduledBackup.SYSTEMD_UNIT_NAME, 'printsilo-backup');
+  assert.strictEqual(scheduledBackup.linuxExePath({ APPIMAGE: '/home/a/PrintSilo.AppImage' }, '/tmp/.mount_x/printsilo'), '/home/a/PrintSilo.AppImage');
+  assert.strictEqual(scheduledBackup.linuxExePath({}, '/opt/PrintSilo/printsilo'), '/opt/PrintSilo/printsilo');
+});
+
+test('a slicer does not inherit paths into the AppImage mount', () => {
+  const env = launchEnv({ APPDIR: '/tmp/.mount_x', APPIMAGE: '/a', PATH: '/tmp/.mount_x:/tmp/.mount_x/usr/sbin:/usr/bin', LD_LIBRARY_PATH: '/tmp/.mount_x/usr/lib:', HOME: '/home/a' });
+  assert.deepStrictEqual(env, { PATH: '/usr/bin', HOME: '/home/a' });
+  const plain = { PATH: '/usr/bin' };
+  assert.strictEqual(launchEnv(plain), plain);
+});
+
+test('Linux: finds AppImages lying in the home folders, and Flatpaks', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'printsilo-home-'));
+  put(path.join(home, 'Applications', 'Bambu_Studio_ubuntu-24.04_PR-8583.AppImage'), '');
+  put(path.join(home, 'Downloads', 'notes.AppImage'), '');
+  put(path.join(home, '.local', 'share', 'flatpak', 'exports', 'bin', 'com.orcaslicer.OrcaSlicer'), '');
+  const names = detectInstalledSlicers({ platform: 'linux', home, env: {}, scanRoots: [] }).map((s) => s.name);
+  assert.ok(names.includes('Bambu Studio') && names.includes('OrcaSlicer'), names.join());
+  fs.rmSync(home, { recursive: true });
 });

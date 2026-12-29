@@ -3,6 +3,7 @@
   "productName": "PrintSilo",
   "version": "3.0.17",
   "description": "PrintSilo: a 3D print model library (fork of Printventory)",
+  "homepage": "https://printsilo.app",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -124,8 +125,17 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
         }
       ],
+      "maintainer": "Ilya Moskovkin <TargiX@users.noreply.github.com>",
+      "synopsis": "Library for STL and 3MF models",
+      "artifactName": "PrintSilo-${version}-${arch}.${ext}",
       "icon": "logo.png",
       "category": "Utility",
       "executableArgs": [

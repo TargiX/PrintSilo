@@ -9,10 +9,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
 const BACKUP_NAME_RE = /^printventory-backup-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)\.db$/;
 
-// PrintSilo's own task: Printventory may be installed next to it with its own backups.
+// PrintSilo's own task names: Printventory may be installed next to it with its own backups.
 const WINDOWS_TASK_NAME = 'PrintSilo\\Database Backup';
 const LAUNCH_AGENT_LABEL = 'com.printventory.backup';
-const SYSTEMD_UNIT_NAME = 'printventory-backup';
+const SYSTEMD_UNIT_NAME = 'printsilo-backup';
 const SETTING_KEYS = ['scheduledBackupFolder', 'scheduledBackupFrequency', 'scheduledBackupTime', 'scheduledBackupKeep'];
 
 function normalizeFrequency(value) {
@@ -188,6 +188,11 @@ ${weekday}    <key>Hour</key>
 `;
 }
 
+/** The program to start later. An AppImage runs from a mount that is gone once the app quits. */
+function linuxExePath(env, execPath) {
+  return (env && env.APPIMAGE) || execPath;
+}
+
 function systemdExecPath(exePath) {
   const escaped = String(exePath).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   return `"${escaped}"`;
@@ -195,7 +200,7 @@ function systemdExecPath(exePath) {
 
 function systemdService({ exePath }) {
   return `[Unit]
-Description=Printventory database backup
+Description=PrintSilo database backup
 
 [Service]
 Type=oneshot
@@ -209,7 +214,7 @@ function systemdTimer({ frequency, time }) {
     ? `Sun *-*-* ${when}:00`
     : `*-*-* ${when}:00`;
   return `[Unit]
-Description=Printventory database backup schedule
+Description=PrintSilo database backup schedule
 
 [Timer]
 OnCalendar=${calendar}
@@ -241,6 +246,7 @@ module.exports = {
   shouldRegisterOsTask,
   windowsTaskXml,
   launchAgentPlist,
+  linuxExePath,
   systemdService,
   systemdTimer
 };
