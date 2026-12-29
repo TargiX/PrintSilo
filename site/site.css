@@ -91,6 +91,9 @@ dd { margin: 12px 0 0; color: var(--soft); }
 /* Last */
 .last { background: var(--fil); padding-top: clamp(80px, 11vw, 170px); text-align: center; overflow: clip; }
 .last h2 { font-size: clamp(38px, 7.4vw, 118px); font-weight: 800; margin-bottom: clamp(26px, 3.4vw, 46px); }
+.beta { margin-top: 18px; font-weight: 600; }
+.note a, .beta a { text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+.note a:hover, .beta a:hover { text-decoration-thickness: 3px; }
 .last .note { max-width: 36em; margin: 20px auto 0; font-size: 15px; font-weight: 500; }
 .row { width: min(1250px, 98vw); max-width: none; margin: clamp(26px, 4vw, 50px) 0 -3px; position: relative; left: 50%; transform: translateX(-50%); }
 footer { background: var(--graphite); color: var(--soft); padding: 44px 0 50px; font-size: 14px; }
@@ -114,7 +117,7 @@ footer .wrap { display: grid; grid-template-columns: 1.6fr 1.4fr auto; gap: 20px
   footer .wrap { grid-template-columns: 1fr; }
 }
 @media (max-width: 760px) {
-  .quiet { display: none; }
+  .quiet, .cpu { display: none; }
   .wall { grid-template-columns: repeat(4, 1fr); gap: 6px; }
   .tile { border-radius: 10px; }
   .tile span { display: none; }

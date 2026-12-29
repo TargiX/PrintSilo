@@ -45,14 +45,14 @@
   }
   </script>
   <link rel="stylesheet" href="site.css">
-  <!-- Visit counts on stats.phosphene.cc (self-hosted Umami): page views, origin-only referrers and Download clicks. No cookies, no query strings; Do Not Track and Global Privacy Control are respected. -->
+  <!-- Visit counts on stats.phosphene.cc (self-hosted Umami): page views, origin-only referrers and Download, beta and GitHub clicks. No cookies, no query strings; Do Not Track and Global Privacy Control are respected. -->
   <script>
     window.psBeforeSend = function (type, payload) {
       if (navigator.globalPrivacyControl) return false;
       payload.url = '/';
       payload.title = 'PrintSilo';
       if (payload.referrer) { try { payload.referrer = new URL(payload.referrer).origin; } catch (e) { payload.referrer = ''; } }
-      if (payload.name && payload.name !== 'download' && payload.name !== 'github') return false;
+      if (payload.name && payload.name !== 'download' && payload.name !== 'beta' && payload.name !== 'github') return false;
       delete payload.data;
       return payload;
     };
@@ -79,7 +79,7 @@
           <p class="lead">PrintSilo is a Mac library for your STL and 3MF files. Open any model on your own printer’s bed, in its filament colors, then send it to the slicer in one click.</p>
           <div class="cta">
             <a class="btn" href="https://github.com/TargiX/PrintSilo/releases/latest" data-umami-event="download">Download for macOS</a>
-            <span class="note">Open source, MIT<br>Apple Silicon and Intel</span>
+            <span class="note">Open source, MIT<br><span class="cpu">Apple Silicon and Intel<br></span><a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.1.0-beta.1" data-umami-event="beta">Windows and Linux beta</a></span>
           </div>
           <div class="spools">
             <span id="spools-label">Swap the filament</span>
@@ -165,7 +165,8 @@
       <div class="wrap">
         <h2>Your models deserve a shelf</h2>
         <a class="btn" href="https://github.com/TargiX/PrintSilo/releases/latest" data-umami-event="download">Download for macOS</a>
-        <p class="note">Signed and notarized. Your library stays on your computer; the app sends only anonymous launch counts, and you can turn them off in Settings.</p>
+        <p class="beta">On Windows or Linux? <a href="https://github.com/TargiX/PrintSilo/releases/tag/v3.1.0-beta.1" data-umami-event="beta">Try the beta</a></p>
+        <p class="note">The Mac app is signed and notarized. Your library stays on your computer; the app sends only anonymous launch counts, and you can turn them off in Settings.</p>
       </div>
       <img class="row" src="dinos.webp" alt="Four printed dinosaurs in green, pink, orange and blue" width="1712" height="499" loading="lazy">
     </section>

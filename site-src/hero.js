@@ -171,7 +171,7 @@ function buildPrinter() {
   return { shell, base, gantry, head, accent, spools, drawScreen, lamp };
 }
 
-export async function createHero({ canvas, modelUrl, reduced }) {
+export async function createHero({ canvas, modelUrl, reduced, textEnd = () => 0 }) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.toneMapping = NeutralToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -228,13 +228,13 @@ export async function createHero({ canvas, modelUrl, reduced }) {
 
   let progress = reduced ? 1 : 0.3, speed = 1 / 15, lastShown = -1;
   const reprint = () => { if (!reduced) { progress = 0.04; speed = 1 / 6.5; } };
-  let scroll = 0, yaw = 0, yawTo = 0, headX = 0, headZ = 0, w = 1, h = 1, visible = true, raf = 0, prev = 0, angle = 0;
+  let scroll = 0, yaw = 0, yawTo = 0, headX = 0, headZ = 0, w = 1, h = 1, visible = true, raf = 0, prev = 0, angle = 0, roomTop = 0;
 
   function resize() {
     w = canvas.clientWidth || 1; h = canvas.clientHeight || 1;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, w < 700 ? 1.75 : 2));
     renderer.setSize(w, h, false);
-    camera.aspect = w / h; draw(0);
+    camera.aspect = w / h; roomTop = textEnd() + 6; draw(0);
   }
 
   function draw(dt) {
@@ -277,11 +277,13 @@ export async function createHero({ canvas, modelUrl, reduced }) {
     // camera: beside the headline first, then centered on the bed
     const narrow = w / h < 0.95;
     const base = 0.5 + yaw * 0.6 * (1 - focus);
-    const dist = mix(narrow ? 34 : 20.6 * Math.max(1, 1.68 / (w / h)), narrow ? 20 : 11.4, focus), pitch = mix(0.2, 0.42, focus);
+    // Portrait: the printer (0.49 of the height at distance 34) fits between the button and the spools.
+    const roomEnd = h - 52, room = Math.max(0.22, (roomEnd - roomTop) / h);
+    const dist = mix(narrow ? 34 * Math.max(1, 0.49 / room) : 20.6 * Math.max(1, 1.68 / (w / h)), narrow ? 20 : 11.4, focus), pitch = mix(0.2, 0.42, focus);
     const ty = mix(3.42, 2.72, focus);
     camera.position.set(Math.sin(base) * Math.cos(pitch) * dist, ty + Math.sin(pitch) * dist, Math.cos(base) * Math.cos(pitch) * dist);
     camera.lookAt(0, ty, 0);
-    const sx = narrow ? 0 : -0.235 * (1 - focus), sy = narrow ? -0.175 * (1 - focus) : 0.0;
+    const sx = narrow ? 0 : -0.235 * (1 - focus), sy = narrow ? (0.51 - (roomTop + roomEnd) / 2 / h) * (1 - focus) : 0.0;
     camera.setViewOffset(w, h, w * sx, h * sy, w, h);
     camera.updateProjectionMatrix();
     renderer.render(scene, camera);

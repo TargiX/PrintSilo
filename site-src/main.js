@@ -51,10 +51,12 @@ addEventListener('scroll', onScroll, { passive: true });
 addEventListener('resize', onScroll);
 
 setTheme(theme);
-createHero({ canvas: $('#print'), modelUrl: 'dino.bin.gz', reduced }).then((h) => {
+const cta = $('.cta');
+createHero({ canvas: $('#print'), modelUrl: 'dino.bin.gz', reduced, textEnd: () => cta.offsetTop + cta.offsetHeight }).then((h) => {
   hero = h; h.setTheme(THEMES[theme]); onScroll(); h.start();
   root.classList.add('has-3d');
   window.__hero = h;
+  document.fonts.ready.then(h.resize); // the text may have moved
 }).catch((e) => { console.warn('3D scene unavailable:', e.message); root.classList.add('no-3d'); });
 
 // Search demo over the same kind of tiles the app shows.
