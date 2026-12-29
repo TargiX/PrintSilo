@@ -1,8 +1,6 @@
-# PrintSilo: this workflow is DISABLED on TargiX/PrintSilo (since 3.0.14). PrintSilo ships
-# macOS only, signed and notarized locally, and the fork has no SignPath account, so every
-# release run failed. To turn it back on (for example for a Windows build):
-#   gh workflow enable sign-desktop.yml -R TargiX/PrintSilo
-# or GitHub > Actions > Sign desktop packages > Enable workflow.
+# PrintSilo: this workflow is DISABLED on TargiX/PrintSilo (since 3.0.14) and kept only to
+# merge cleanly with Printventory. PrintSilo signs Windows in build-windows.yml and macOS
+# locally.
 #
 # Sign Windows NSIS + macOS DMG via SignPath Foundation.
 # Requires repo secrets/vars: SIGNPATH_API_TOKEN, SIGNPATH_ORGANIZATION_ID,

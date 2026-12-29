@@ -61,23 +61,25 @@ See [CHANGELOG.md](CHANGELOG.md) for recent feature additions and migration note
 
 ### Pre-built Releases
 
-Download the latest release for your platform:
-- **Windows**: `Printventory-Setup-2.2.9.exe` (NSIS installer)
-- **macOS**: Universal binary (Intel and Apple Silicon) DMG
-- **Linux/Docker**: `printventory/printventory:latest` on Docker Hub (or `printventory-docker-2.2.9.zip`)
+Get PrintSilo from [Releases](https://github.com/TargiX/PrintSilo/releases):
 
-The Windows installer is signed through SignPath. See the [Code signing policy](#code-signing-policy).
+- **macOS** (Apple Silicon and Intel): `PrintSilo-<version>-universal.dmg`, signed and notarized.
+- **Windows 10 and 11** (beta): `PrintSilo-Setup-<version>.exe`. It is not signed yet, so Windows may show "Windows protected your PC": choose **More info > Run anyway**. See the [Code signing policy](#code-signing-policy).
+- **Linux** (beta): `PrintSilo-<version>-amd64.deb`, or `PrintSilo-<version>-x86_64.AppImage` for other distributions. Needs Ubuntu 22.04, Debian 12 or newer. The AppImage also needs FUSE 2 (`libfuse2`, on Ubuntu 24.04 `libfuse2t64`).
+
+Betas are marked **Pre-release** on that page, and the app does not offer them as updates.
 
 ### Data Storage
 
-- **Windows**: `%LOCALAPPDATA%\Printventory`
-- **macOS**: `~/Library/Application Support/Printventory`
+- **Windows**: `%LOCALAPPDATA%\PrintSilo`
+- **macOS**: `~/Library/Application Support/PrintSilo`
+- **Linux**: `~/.config/PrintSilo`
 
-The database and thumbnails are preserved during updates. Backups are automatically created before updates.
+Updating or uninstalling PrintSilo leaves this folder in place.
 
 ### Usage counts (PrintSilo)
 
-The app sends anonymous usage counts to a self-hosted [Umami](https://umami.is) server (`stats.phosphene.cc`): a launch, once a day while it stays open, and an install event on first launch. Each carries a random ID made on your computer, the app version, the system version, the language and the screen size. It never sends file names, paths, tags, printers or anything else from your library, and Umami stores no IP address. Turn it off in **Settings > Share anonymous usage counts**, or start the app with `PRINTSILO_NO_ANALYTICS=1`. The printsilo.app website counts visits the same way and respects Do Not Track and Global Privacy Control.
+The app sends anonymous usage counts to a self-hosted [Umami](https://umami.is) server (`stats.phosphene.cc`): a launch, once a day while it stays open, and an install event on first launch. Each carries a random ID made on your computer, the app version, the system version, the language and the screen size. It never sends file names, paths, tags, printers or anything else from your library, and Umami stores no IP address. Turn it off in **Settings > Share anonymous usage counts** or in the Windows installer, or start the app with `PRINTSILO_NO_ANALYTICS=1`. The printsilo.app website counts visits the same way and respects Do Not Track and Global Privacy Control.
 
 ## Server Mode
 
@@ -1071,21 +1073,27 @@ Contributions are welcome! Please feel free to submit a Pull Request. When contr
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+Windows builds of PrintSilo are not signed yet. We plan to use free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). This is how signing will work once the project is accepted:
 
-**What gets signed:** the Windows installer (`Printventory-Setup-<version>.exe`), built from this repository's source by [GitHub Actions](.github/workflows/sign-desktop.yml) and signed through SignPath. Microsoft Store builds are signed by Microsoft. macOS, Linux and Docker builds are not covered by this program yet. Every release is approved by hand before it is signed.
+- **What gets signed:** only the Windows installer (`PrintSilo-Setup-<version>.exe`), built from this repository by [GitHub Actions](.github/workflows/build-windows.yml). Every release is approved by hand before it is signed.
+- **Committers and reviewers:** [Ilya Moskovkin (TargiX)](https://github.com/TargiX). Pull requests from other people are reviewed before merging.
+- **Approvers:** [Ilya Moskovkin (TargiX)](https://github.com/TargiX)
 
-**Team roles:**
-- Committers and reviewers: [Cody Dean (TechJeeper)](https://github.com/TechJeeper). Pull requests from outside contributors are reviewed by a committer before merging.
-- Approvers: [Cody Dean (TechJeeper)](https://github.com/TechJeeper)
+macOS builds are signed with an Apple Developer ID and notarized by Apple. Linux builds are not signed.
 
-**Privacy policy:** Printventory keeps your library, settings and model files on your own computer or server. It only contacts other systems for:
-- **Update check:** at startup it downloads a small version file from `printventory.com`. No library data is sent.
-- **Usage reporting:** anonymous usage counts go to [GoatCounter](https://www.goatcounter.com/help/privacy): that the app was opened, the app version, your operating system, and how many models are in your library. File names, file contents and personal information are never sent. On by default; turn it off under **About → Enable Usage Reporting**.
-- **AI tagging:** only when you use it, the model details needed for tag suggestions go to the AI service you choose in settings (by default [Puter](https://puter.com)). Their privacy policy applies to that data.
-- **Services you connect:** printers, Spoolman, slicers and other integrations are contacted only at the addresses you configure.
+PrintSilo is a fork of [Printventory](https://github.com/TechJeeper/Printventory), which has [its own code signing policy](https://printventory.com/code-signing.html).
 
-The same policy is published at [printventory.com/code-signing.html](https://printventory.com/code-signing.html).
+### Privacy policy
+
+PrintSilo keeps your library, settings and model files on your own computer or server. It contacts other systems only for:
+
+- **Update check:** at startup it asks GitHub for the latest PrintSilo release. No library data is sent.
+- **Usage counts:** anonymous launch and install counts go to `stats.phosphene.cc`, a server run by the PrintSilo author. [Usage counts](#usage-counts-printsilo) lists what is sent. On by default; turn them off in the Windows installer or in **Settings > Share anonymous usage counts**.
+- **AI tagging:** only when you use it, the model details needed for tag suggestions go to the AI service chosen in settings (by default [Puter](https://puter.com)). That service's privacy policy applies.
+- **Ask ChatGPT:** only when you use it, PrintSilo copies the model file to the clipboard and opens ChatGPT. Nothing is sent until you paste the file there.
+- **Services you connect:** printers, Spoolman, slicers and other integrations are contacted only at the addresses you set.
+
+Questions: [open an issue](https://github.com/TargiX/PrintSilo/issues).
 
 ## License
 

@@ -1,7 +1,10 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { buildPayload, isEnabled, WEBSITE_ID } = require('../printsilo-analytics');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { buildPayload, isEnabled, applyInstallerChoice, WEBSITE_ID } = require('../printsilo-analytics');
 
 test('payload carries only version, random ID, language and screen', () => {
   const body = buildPayload({ version: '3.0.14', installId: 'abc', language: 'ru', screen: '1512x982', platform: 'darwin' });
@@ -27,4 +30,23 @@ test('on unless switched off or forced off by env', () => {
   process.env.PRINTSILO_NO_ANALYTICS = '1';
   assert.strictEqual(isEnabled({}), false);
   if (saved === undefined) delete process.env.PRINTSILO_NO_ANALYTICS; else process.env.PRINTSILO_NO_ANALYTICS = saved;
+});
+
+test('clearing the box in the Windows installer turns counts off once', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'printsilo-')), 'no-usage-counts');
+  const settings = { enabled: true };
+  assert.strictEqual(applyInstallerChoice(settings, file), false);
+  assert.strictEqual(settings.enabled, true);
+
+  fs.writeFileSync(file, 'x');
+  assert.strictEqual(applyInstallerChoice(settings, file), true);
+  assert.strictEqual(settings.enabled, false);
+
+  settings.enabled = true; // turned back on in Settings
+  assert.strictEqual(applyInstallerChoice(settings, file), false);
+  assert.strictEqual(settings.enabled, true);
+
+  fs.utimesSync(file, 1, 1); // installed again with the box cleared
+  assert.strictEqual(applyInstallerChoice(settings, file), true);
+  assert.strictEqual(settings.enabled, false);
 });

@@ -124,6 +124,11 @@ async function appCheck() {
   }
 
   await app.close();
+  if (WINDOWS) { // windows-installer-check.ps1 cleared the box
+    const usage = JSON.parse(fs.readFileSync(path.join(process.env.APPDATA, 'PrintSilo', 'printsilo-analytics.json'), 'utf8'));
+    assert.strictEqual(usage.enabled, false, 'usage counts are off, as chosen in the installer');
+    console.log('ok usage counts are off, as chosen in the installer');
+  }
   assert.strictEqual(hash(OLD_DB), fs.readFileSync(path.join(WORK, 'old.md5'), 'utf8'), 'Printventory database is untouched');
   console.log('ok Printventory database is untouched');
 }

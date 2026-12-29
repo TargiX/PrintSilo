@@ -10,7 +10,8 @@
  * version from the user agent, the language and the screen size. Never paths, file or
  * model names, tags, printers or anything from the library. Umami keeps no IP address.
  *
- * Off switch: Settings > "Share anonymous usage counts", or PRINTSILO_NO_ANALYTICS=1.
+ * Off switch: Settings > "Share anonymous usage counts", the same box in the Windows
+ * installer, or PRINTSILO_NO_ANALYTICS=1.
  */
 'use strict';
 
@@ -39,6 +40,7 @@ function readSettings(app) {
 
 function writeSettings(app, settings) {
   try {
+    fs.mkdirSync(app.getPath('userData'), { recursive: true }); // not there yet on the first launch
     fs.writeFileSync(settingsPath(app), JSON.stringify(settings, null, 2));
   } catch (e) {
     console.warn('[printsilo-analytics] could not save settings:', e.message);
@@ -47,6 +49,23 @@ function writeSettings(app, settings) {
 
 function isEnabled(settings) {
   return settings.enabled !== false && !process.env.PRINTSILO_NO_ANALYTICS;
+}
+
+/**
+ * The Windows installer leaves a file when the box there is cleared (installer.nsh). Each
+ * such install turns counts off once, so they can still be turned on later in Settings.
+ */
+function applyInstallerChoice(settings, installerFile) {
+  let stamp;
+  try {
+    stamp = fs.statSync(installerFile).mtimeMs;
+  } catch (_) {
+    return false;
+  }
+  if (settings.installerOptOut === stamp) return false;
+  settings.installerOptOut = stamp;
+  settings.enabled = false;
+  return true;
 }
 
 /** The Umami payload for one hit; pure so it can be tested. */
@@ -69,6 +88,11 @@ function buildPayload({ version, installId, language, screen, name, platform = p
 function installMain(electron) {
   const { app, ipcMain, net, screen } = electron || {};
   if (!app || !ipcMain) return;
+
+  if (app.isPackaged) {
+    const settings = readSettings(app);
+    if (applyInstallerChoice(settings, path.join(process.resourcesPath, 'no-usage-counts'))) writeSettings(app, settings);
+  }
 
   ipcMain.handle('printsilo-analytics-get', () => ({
     enabled: isEnabled(readSettings(app)),
@@ -131,4 +155,4 @@ function installMain(electron) {
   });
 }
 
-module.exports = { installMain, buildPayload, isEnabled, WEBSITE_ID };
+module.exports = { installMain, buildPayload, isEnabled, applyInstallerChoice, WEBSITE_ID };
