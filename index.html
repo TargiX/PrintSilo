@@ -3236,8 +3236,8 @@ docker run -d --name printventory-server -p 5000:5000 -v printventory-data:/root
   <div id="loading-overlay">
     <div class="spinner">
       <div class="loader"></div>
-      <p>Loading model database...</p>
-      <button id="continue-anyways" onclick="document.getElementById('loading-overlay').style.display='none'"><strong>CONTINUE ANYWAYS</strong><br><i>MAY IMPACT PERFORMANCE</i></button>
+      <p>Opening your library</p>
+      <button id="continue-anyways" onclick="document.getElementById('loading-overlay').style.display='none'">Open without waiting</button>
     </div>
   </div>
 
@@ -3360,6 +3360,7 @@ docker run -d --name printventory-server -p 5000:5000 -v printventory-data:/root
   <script src="printsilo-search.js"></script>
   <script src="printsilo-stats.js"></script>
   <script src="printsilo-help.js"></script>
+  <script src="printsilo-pictures.js"></script>
 
   <!-- Add this template for slicer entries -->
   <template id="slicer-entry-template">

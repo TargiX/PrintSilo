@@ -6,6 +6,7 @@ const PRINTSILO_BRAND = require('./brand');
 PRINTSILO_BRAND.installMain(require('electron'));
 require('./ask-chatgpt').installMain(require('electron'));
 require('./printsilo-bed-main').installMain(require('electron'));
+require('./printsilo-pictures-main').installMain(require('electron'));
 const printsiloDedupe = require('./printsilo-dedupe-core');
 require('./printsilo-analytics').installMain(require('electron'));
 

@@ -236,6 +236,8 @@
       "ask-chatgpt.js",
       "printsilo-bed.js",
       "printsilo-bed-main.js",
+      "printsilo-pictures.js",
+      "printsilo-pictures-main.js",
       "printsilo-analytics.js",
       "printsilo-paths.js",
       "preview-wall.css",

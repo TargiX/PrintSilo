@@ -399,9 +399,12 @@ input[type="checkbox"] {
 .model-star.filled,
 .model-star.active,
 .model-favorite-btn.active,
-.model-favorite-btn.is-favorite {
+.model-favorite-btn.is-favorited {
   color: var(--ui-text) !important;
   opacity: 1;
+}
+.model-favorite-btn.is-favorited:not(:hover) {
+  background: transparent;
 }
 .file-item:hover .model-star,
 .file-item:hover .model-favorite-btn {
@@ -1969,17 +1972,9 @@ body.mobile-ui .mobile-more-actions button:first-child {
   display: block !important;
   margin: 0 !important;
 }
+/* The banner says it, with words. */
 .sidebar #maintenance-badge {
-  top: -5px;
-  right: -7px;
-  min-width: 14px;
-  height: 14px;
-  line-height: 14px;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--ui-bg);
-  background: #f87171;
-  box-shadow: 0 0 0 2px var(--ui-bg);
+  display: none !important;
 }
 .sidebar #maintenance-banner:not([hidden]) {
   flex: 0 0 100% !important;
@@ -2235,6 +2230,7 @@ dialog.modal textarea {
   padding-left: 0 !important;
   margin-left: 0 !important;
 }
+.file-grid.preview-wall .parent-model-group .parent-model-group-meta::before,
 .file-grid .parent-model-group-detailed .parent-model-group-meta::before {
   content: "";
   flex: none;
@@ -6520,4 +6516,192 @@ body.mobile-ui .ps-backup-options {
 body.mobile-ui .ps-backup-row > button:not(#_) {
   flex: 1 1 auto;
   height: 44px;
+}
+
+/* "Archive" was orange, lay under the buttons in the same corner and, on the wall, over the
+   file name. The files of a ZIP stand next to its card, which says so. The list has a column. */
+.file-grid:not(.is-list-view) .file-item > .archive-status {
+  display: none !important;
+}
+
+/* ---------- Pictures being made (thumbnail-progress.js) ----------
+   Not a <dialog>, so the window frame did not reach it: a green bar and a red button. Same
+   words, bar and quiet Stop as the scan in the sidebar. */
+#thumbnail-progress-overlay:not(#_) {
+  background: rgba(20, 19, 24, 0.7);
+}
+#thumbnail-progress-overlay .tp-panel:not(#_) {
+  width: min(440px, calc(100vw - 32px));
+  max-width: none;
+  padding: 20px 24px 24px;
+  box-sizing: border-box;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: 14px;
+  text-align: left;
+}
+#thumbnail-progress-overlay .tp-title:not(#_) {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--ui-text);
+}
+#thumbnail-progress-overlay .tp-phase:not(#_) {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+  color: var(--ui-text-2);
+}
+#thumbnail-progress-overlay .tp-track:not(#_) {
+  height: 4px;
+  margin: 0 0 8px;
+  border-radius: 2px;
+  background: var(--ui-raised);
+  box-shadow: none;
+}
+#thumbnail-progress-overlay .tp-fill:not(#_) {
+  border-radius: 2px;
+  background: var(--ui-accent);
+  box-shadow: none;
+}
+#thumbnail-progress-overlay .tp-meta:not(#_) {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ui-text-2);
+}
+#thumbnail-progress-overlay .tp-actions:not(#_) {
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 20px 0 0;
+}
+#thumbnail-progress-overlay button:not(#_) {
+  min-width: 0;
+  height: 36px;
+  margin: 0;
+  padding: 0 16px;
+  background: var(--ui-raised);
+  border: 0;
+  border-radius: 8px;
+  box-shadow: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ui-text);
+}
+#thumbnail-progress-overlay button:not(#_):hover {
+  background: var(--ui-hover);
+  transform: none;
+}
+/* Waiting: a small ring, no glow. */
+.loader:not(#_) {
+  width: 32px;
+  height: 32px;
+  border: 3px solid var(--ui-raised);
+  border-top-color: var(--ui-accent);
+  box-shadow: none;
+}
+#loading-overlay:not(#_) {
+  background: var(--ui-bg);
+}
+#loading-overlay .spinner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+#loading-overlay .spinner p:not(#_) {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ui-text-2);
+}
+#loading-overlay #continue-anyways:not(#_) {
+  width: auto;
+  height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: none;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ui-text-2);
+}
+#loading-overlay #continue-anyways:not(#_):hover {
+  background: var(--ui-raised);
+  color: var(--ui-text);
+}
+#notes-richtext:not(#_) {
+  box-shadow: none;
+}
+
+/* ---------- Pictures on the wall (printsilo-pictures.js) ----------
+   The model fills the picture now: it stands above the file name. Photos fill the tile. */
+.file-grid.preview-wall .preview-tile:not(.parent-model-group) .thumbnail-container img[src^="data:image/webp"]:not(#_) {
+  padding: 0 0 20px;
+  box-sizing: border-box;
+  object-fit: contain !important;
+}
+/* A set is a tile like the rest: the picture on all of it, the name over its foot and, under
+   the name, how many models there are. A strip used to take two fifths of the tile for that,
+   and the picture was cut to what was left. */
+.file-grid.preview-wall .parent-model-group-preview .parent-model-group-thumbnail:not(#_) {
+  position: absolute !important;
+  inset: 0;
+  height: 100% !important;
+  max-height: none !important;
+}
+.file-grid.preview-wall .parent-model-group-preview .parent-model-group-thumbnail img:not([src^="data:image/jpeg"]):not(#_) {
+  padding: 0 0 32px;
+  box-sizing: border-box;
+  object-fit: contain !important;
+}
+.file-grid.preview-wall .parent-model-group-preview .parent-model-group-details:not(#_) {
+  position: absolute;
+  z-index: 11;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  gap: 1px !important;
+  padding: 22px 8px 6px !important;
+  box-sizing: border-box;
+  background: linear-gradient(to top, rgba(20, 21, 24, 0.82) 0%, rgba(20, 21, 24, 0.35) 60%, transparent 100%) !important;
+  border: 0;
+  pointer-events: none;
+}
+.file-grid.preview-wall .parent-model-group-preview > .preview-tile-overlay {
+  display: none;
+}
+.file-grid.preview-wall .parent-model-group-preview .parent-model-group-title:not(#_) {
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  line-height: 14px !important;
+  color: var(--ui-text);
+}
+.file-grid.preview-wall .parent-model-group-preview .parent-model-group-meta:not(#_) {
+  font-size: 10px !important;
+  line-height: 13px !important;
+  color: var(--ui-text-2) !important;
+}
+.file-grid.preview-wall .parent-model-group .parent-model-group-meta::before {
+  display: inline-block;
+  width: 10px !important;
+  height: 10px !important;
+  margin-right: 4px !important;
+  vertical-align: -1px;
+}
+/* Which picture of the set this is matters while they are being leafed through. */
+.file-grid.preview-wall .parent-model-group-preview .thumbnail-count-badge:not(#_) {
+  top: 5px !important;
+  bottom: auto !important;
+  opacity: 0;
+}
+.file-grid.preview-wall .parent-model-group-preview:hover .thumbnail-count-badge:not(#_) {
+  opacity: 1;
+}
+body.mobile-ui .file-grid.preview-wall .parent-model-group-preview .parent-model-group-title:not(#_):not(#_) {
+  font-size: 13px !important;
+  font-weight: 650 !important;
+  line-height: 16px !important;
 }

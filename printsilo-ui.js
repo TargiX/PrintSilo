@@ -367,21 +367,36 @@
   }
 
   // "Maintenance: Workshop A1: Clean the plate (due 2026-12-28 12:28:54)" is a line for a
-  // log. The job comes first, then the printer and the day; a press opens the reminders.
+  // log. The job comes first, then the printer, the day and how many more there are; a press
+  // opens the reminders. The number that stood on the logo said nothing once this was
+  // dismissed, so it is not shown.
   function readableMaintenance() {
     const banner = document.getElementById('maintenance-banner');
+    const badge = document.getElementById('maintenance-badge');
     if (!banner) return;
-    new MutationObserver(() => {
-      const text = banner.querySelector(':scope > span');
-      const [, printer, job, due] = text?.textContent.match(/^Maintenance: ([^]*?): ([^]*?)(?: \(due ([^)]*)\))?$/) || [];
-      if (!printer) return;
+    const draw = (job, printer, due, count) => {
       const day = due && new Date(due.replace(' ', 'T'));
       const when = day && !Number.isNaN(day.getTime()) ? `due ${day.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : due && `due ${due}`;
       const open = Object.assign(document.createElement('button'), { type: 'button', className: 'ps-due', title: 'Open maintenance' });
-      open.append(Object.assign(document.createElement('strong'), { textContent: job }), [printer, when].filter(Boolean).join(' · '));
+      open.append(Object.assign(document.createElement('strong'), { textContent: job }), [printer, when, count > 1 && `${count - 1} more`].filter(Boolean).join(' · '));
       open.addEventListener('click', () => window.openPrinterManagement?.({ tab: 'maintenance' }));
-      text.replaceWith(open);
+      banner.firstElementChild.replaceWith(open);
+      banner.lastElementChild.title = 'Hide until the next start';
+    };
+    new MutationObserver(() => {
+      const text = banner.querySelector(':scope > span');
+      const [, printer, job, due] = text?.textContent.match(/^Maintenance: ([^]*?): ([^]*?)(?: \(due ([^)]*)\))?$/) || [];
+      if (printer) draw(job, printer, due, Number(badge?.textContent) || 1);
     }).observe(banner, { childList: true });
+    // Upstream checks once, at the start: a job marked as done stayed here until the next one.
+    document.getElementById('printer-management-dialog')?.addEventListener('close', async () => {
+      if (banner.hidden || !banner.childElementCount) return;
+      const now = await window.electron.getDueMaintenanceReminders?.().catch(() => null);
+      if (!now) return;
+      const all = [...now.due, ...now.printTriggers];
+      if (all.length) draw(all[0].title, all[0].printer_nickname, all[0].due_date, all.length);
+      else banner.hidden = true;
+    });
   }
 
   // Print history: "🖨️ FDM Workshop A1 (A1)" reads as the printer's name.
