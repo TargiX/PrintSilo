@@ -4,11 +4,15 @@ const assert = require('node:assert');
 const { buildPayload, isEnabled, WEBSITE_ID } = require('../printsilo-analytics');
 
 test('payload carries only version, random ID, language and screen', () => {
-  const body = buildPayload({ version: '3.0.14', installId: 'abc', language: 'ru', screen: '1512x982' });
+  const body = buildPayload({ version: '3.0.14', installId: 'abc', language: 'ru', screen: '1512x982', platform: 'darwin' });
   assert.deepStrictEqual(body, {
     type: 'event',
     payload: { website: WEBSITE_ID, hostname: 'printsilo.mac', url: '/app/3.0.14', title: 'PrintSilo', language: 'ru', screen: '1512x982', id: 'abc' }
   });
+});
+
+test('each system gets its own label', () => {
+  assert.strictEqual(buildPayload({ version: '1', installId: 'x', platform: 'win32' }).payload.hostname, 'printsilo.win');
 });
 
 test('named event keeps the same shape plus its name', () => {

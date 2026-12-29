@@ -1,0 +1,103 @@
+# PrintSilo: Windows installer (unsigned), checked on a clean Windows next to a Printventory
+# library. The installer is kept as a run artifact; nothing is published.
+name: Build Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows-build]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    # better-sqlite3 is compiled for Electron here; windows-2022 has the VS 2022 it needs.
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      PRINTSILO_NO_ANALYTICS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+
+      - name: Unit tests
+        run: |
+          node --test tests/printsilo-paths.test.js tests/printsilo-analytics.test.js tests/printsilo-bed.test.js tests/printsilo-dedupe.test.js
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($t in 'slicer-detect','slicer-launch','scheduled-backup','path-display','folder-tree-lib','organize-library','delete-model-file','scan-skip') {
+            node "$t.test.js"; if ($LASTEXITCODE) { exit 1 }
+          }
+
+      - name: Build installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run build:win
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PrintSilo-Windows-unsigned
+          path: dist/PrintSilo-Setup-*.exe
+          if-no-files-found: error
+
+      - name: Set up a Printventory neighbour and a stand-in slicer
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Printventory"
+          New-Item -ItemType Directory -Force $menu | Out-Null
+          Set-Content "$menu\Printventory.lnk" 'stand-in'
+          schtasks /Create /TN "Printventory\Database Backup" /TR "cmd /c rem" /SC DAILY /ST 03:00 /F
+          New-Item -ItemType Directory -Force 'C:\Program Files\Bambu Studio' | Out-Null
+          Add-Type -OutputType ConsoleApplication -OutputAssembly 'C:\Program Files\Bambu Studio\bambu-studio.exe' -TypeDefinition @'
+          using System; using System.IO;
+          class P { static void Main(string[] a) { File.WriteAllLines(Path.Combine(Path.GetTempPath(), "slicer-args.txt"), a); } }
+          '@
+
+      - name: Install
+        shell: powershell
+        run: |
+          $setup = (Get-ChildItem dist\PrintSilo-Setup-*.exe).FullName
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\PrintSilo\PrintSilo.exe"
+          if (-not (Test-Path $exe)) { Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" | Out-String; throw "Not installed at $exe" }
+          # Windows PowerShell writes UTF-16 with >>; the runner reads UTF-8.
+          [IO.File]::AppendAllText($env:GITHUB_ENV, "SETUP=$setup`nEXE=$exe`n")
+
+      - name: Make a Printventory library
+        run: node tests/windows-installed-check.js old-library $env:EXE
+
+      - name: First launch, scan, thumbnail, slicer
+        run: node tests/windows-installed-check.js app $env:EXE
+
+      - name: Copy a file for ChatGPT
+        run: |
+          $file = (Resolve-Path tests/test-fixtures/scan-me/cube.stl).Path
+          $env:CLIP = $file
+          node -e "require('./ask-chatgpt').copyFileOnWindows(process.env.CLIP).then((ok) => process.exit(ok ? 0 : 1))"
+          if ($LASTEXITCODE) { throw 'Set-Clipboard failed' }
+          $got = powershell -NoProfile -STA -Command "(Get-Clipboard -Format FileDropList).FullName"
+          if ($got -ne $file) { throw "Clipboard has '$got'" }
+
+      - name: Update over the top, then uninstall
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Start-Process $env:SETUP -ArgumentList '/S' -Wait
+          if (-not (Test-Path $env:EXE)) { throw 'Update lost the app' }
+          $dir = Split-Path $env:EXE
+          Start-Process "$dir\Uninstall PrintSilo.exe" -ArgumentList '/S',"_?=$dir" -Wait
+          node tests/windows-installed-check.js after-uninstall $env:EXE
+          if ($LASTEXITCODE) { exit 1 }
+          schtasks /Query /TN "Printventory\Database Backup"
+          if ($LASTEXITCODE) { throw 'Printventory backup task is gone' }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-check
+          path: windows-check

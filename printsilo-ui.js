@@ -269,7 +269,7 @@
     const oldGroup = toggle.closest('.form-group');
     showAll.insertAdjacentElement('afterend', toggle);
     if (oldGroup && !oldGroup.children.length) oldGroup.hidden = true;
-    toggle.title = 'Select several models to edit them together (or Cmd-click cards)';
+    toggle.title = 'Select several models to edit them together (or ' + (/Mac/.test(navigator.platform) ? 'Cmd' : 'Ctrl') + '-click cards)';
     const relabel = () => {
       const text = toggle.textContent;
       const want = /exit/i.test(text) ? 'Done' : /multi-edit/i.test(text) ? 'Select' : text;
@@ -430,7 +430,7 @@
       <input type="checkbox" id="ps-usage-counts">
       <div>
         <label for="ps-usage-counts" style="font-weight: bold; margin-bottom: 4px; display: block;">Share anonymous usage counts</label>
-        <div class="setting-description" style="margin-top: 0;">Sends a launch count, the app version and macOS version with a random ID, so we can see how many people use PrintSilo. Never file names, paths or anything from your library.</div>
+        <div class="setting-description" style="margin-top: 0;">Sends a launch count, the app version and system version with a random ID, so we can see how many people use PrintSilo. Never file names, paths or anything from your library.</div>
       </div>`;
     buttons.parentNode.insertBefore(group, buttons);
     const box = group.querySelector('input');

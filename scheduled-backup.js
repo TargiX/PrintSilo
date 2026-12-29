@@ -9,7 +9,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
 const BACKUP_NAME_RE = /^printventory-backup-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)\.db$/;
 
-const WINDOWS_TASK_NAME = 'Printventory\\Database Backup';
+// PrintSilo's own task: Printventory may be installed next to it with its own backups.
+const WINDOWS_TASK_NAME = 'PrintSilo\\Database Backup';
 const LAUNCH_AGENT_LABEL = 'com.printventory.backup';
 const SYSTEMD_UNIT_NAME = 'printventory-backup';
 const SETTING_KEYS = ['scheduledBackupFolder', 'scheduledBackupFrequency', 'scheduledBackupTime', 'scheduledBackupKeep'];
@@ -118,7 +119,7 @@ function windowsTaskXml({ exePath, frequency, time }) {
   return `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Printventory database backup</Description>
+    <Description>PrintSilo database backup</Description>
   </RegistrationInfo>
   <Triggers>
     <CalendarTrigger>

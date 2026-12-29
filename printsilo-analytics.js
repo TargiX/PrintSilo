@@ -6,7 +6,7 @@
  * What is sent, and only from the packaged app:
  * - a launch (page "/app/<version>"), and the same once a day while the app stays open;
  * - "install" once, on the first launch.
- * Each carries a random installation ID made on this Mac, the app version, the macOS
+ * Each carries a random installation ID made on this computer, the app version, the system
  * version from the user agent, the language and the screen size. Never paths, file or
  * model names, tags, printers or anything from the library. Umami keeps no IP address.
  *
@@ -20,7 +20,7 @@ const crypto = require('crypto');
 
 const ENDPOINT = 'https://stats.phosphene.cc/api/send';
 const WEBSITE_ID = '22bc17d0-0385-432d-9e4f-ef852ea66fbf'; // "PrintSilo macOS"
-const HOSTNAME = 'printsilo.mac'; // an analytics label, not a server
+const HOSTNAMES = { darwin: 'printsilo.mac', win32: 'printsilo.win', linux: 'printsilo.linux' }; // analytics labels, not servers
 const DAY_MS = 24 * 60 * 60 * 1000;
 const START_DELAY_MS = 15 * 1000;
 
@@ -50,10 +50,10 @@ function isEnabled(settings) {
 }
 
 /** The Umami payload for one hit; pure so it can be tested. */
-function buildPayload({ version, installId, language, screen, name }) {
+function buildPayload({ version, installId, language, screen, name, platform = process.platform }) {
   const payload = {
     website: WEBSITE_ID,
-    hostname: HOSTNAME,
+    hostname: HOSTNAMES[platform] || 'printsilo.other',
     url: `/app/${version}`,
     title: 'PrintSilo',
     language: language || 'en-US',
@@ -131,4 +131,4 @@ function installMain(electron) {
   });
 }
 
-module.exports = { installMain, buildPayload, isEnabled, WEBSITE_ID, HOSTNAME };
+module.exports = { installMain, buildPayload, isEnabled, WEBSITE_ID };

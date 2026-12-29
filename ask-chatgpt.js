@@ -12,6 +12,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { execFile } = require('child_process');
 
 const MESH_EXT = new Set(['.stl', '.3mf', '.obj', '.ply', '.step', '.stp', '.igs', '.iges']);
 const CHATGPT_APPS = ['/Applications/ChatGPT.app', path.join(require('os').homedir(), 'Applications/ChatGPT.app')];
@@ -27,8 +28,25 @@ function escapeXml(value) {
   return String(value).replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
 }
 
-/** Put the file on the pasteboard the way Finder does, so apps paste it as an attachment. */
-function copyFileToClipboard(clipboard, filePath) {
+/**
+ * Windows: Electron cannot write a file list, Windows PowerShell can. The path travels in an
+ * environment variable, so no file name can be read as a command.
+ */
+function copyFileOnWindows(filePath) {
+  return new Promise((resolve) => {
+    execFile('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-STA', '-Command',
+      '$ErrorActionPreference = "Stop"; Set-Clipboard -LiteralPath $env:PRINTSILO_CLIPBOARD_FILE'
+    ], {
+      windowsHide: true,
+      timeout: 15000,
+      env: { ...process.env, PRINTSILO_CLIPBOARD_FILE: filePath }
+    }, (error) => resolve(!error));
+  });
+}
+
+/** Put the file on the clipboard the way Finder and Explorer do, so apps paste it as an attachment. */
+async function copyFileToClipboard(clipboard, filePath) {
   if (process.platform === 'darwin') {
     const plist = '<?xml version="1.0" encoding="UTF-8"?>'
       + '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
@@ -38,7 +56,7 @@ function copyFileToClipboard(clipboard, filePath) {
     return true;
   }
   if (process.platform === 'win32') {
-    // CF_HDROP needs native code; the path is the next best thing.
+    if (await copyFileOnWindows(filePath)) return true;
     clipboard.writeText(filePath);
     return false;
   }
@@ -63,11 +81,11 @@ function installMain(electron) {
   async function askChatGPT(filePath) {
     if (!isAskable(filePath)) return { ok: false, error: 'Only model files on disk can be sent (extract zip entries first).' };
     if (!fs.existsSync(filePath)) return { ok: false, error: 'File not found.' };
-    const asFile = copyFileToClipboard(clipboard, filePath);
+    const asFile = await copyFileToClipboard(clipboard, filePath);
     const target = await openChatGPT(shell);
     const name = path.basename(filePath);
     const body = asFile
-      ? `${name} is on the clipboard. Press ⌘V in ${target}, then describe the change.`
+      ? `${name} is on the clipboard. Press ${process.platform === 'darwin' ? '⌘V' : 'Ctrl+V'} in ${target}, then describe the change.`
       : `The path of ${name} is on the clipboard. Attach the file in ${target}, then describe the change.`;
     try {
       if (Notification && Notification.isSupported()) new Notification({ title: 'Ask ChatGPT', body, silent: true }).show();
@@ -111,4 +129,4 @@ function installMain(electron) {
   handle('printsilo-ask-chatgpt', (_event, filePath) => askChatGPT(filePath));
 }
 
-module.exports = { installMain, isAskable };
+module.exports = { installMain, isAskable, copyFileOnWindows };

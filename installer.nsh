@@ -1,38 +1,11 @@
-!macro preInit
-    SetRegView 64
-    WriteRegExpandStr HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation "$PROGRAMFILES64\Printventory"
-    WriteRegExpandStr HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation "$PROGRAMFILES64\Printventory"
-    SetRegView 32
-    WriteRegExpandStr HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation "$PROGRAMFILES\Printventory"
-    WriteRegExpandStr HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation "$PROGRAMFILES\Printventory"
-!macroend
-
-!macro customInstall
-    SetOutPath "$INSTDIR"
-    CreateDirectory "$LOCALAPPDATA\Printventory"
-    CreateDirectory "$LOCALAPPDATA\Printventory\data"
-    
-    # Preserve existing database during updates
-    ${If} ${FileExists} "$LOCALAPPDATA\Printventory\data\printventory.db"
-        CreateDirectory "$LOCALAPPDATA\Printventory\data\backup"
-        CopyFiles "$LOCALAPPDATA\Printventory\data\printventory.db" "$LOCALAPPDATA\Printventory\data\backup\printventory.db"
-    ${EndIf}
-    
-    SetShellVarContext current
-    # CreateShortCut "$DESKTOP\Printventory.lnk" "$INSTDIR\Printventory.exe"
-    CreateDirectory "$SMPROGRAMS\Printventory"
-    CreateShortCut "$SMPROGRAMS\Printventory\Printventory.lnk" "$INSTDIR\Printventory.exe"
-!macroend
+; PrintSilo installer extras. electron-builder itself picks the folder, creates the
+; shortcuts and removes both on uninstall; Printventory's folders are never touched.
+; The library in %LOCALAPPDATA%\PrintSilo stays after an uninstall.
 
 !macro customUnInstall
-    SetShellVarContext current
-    Delete "$DESKTOP\Printventory.lnk"
-    RMDir /r "$SMPROGRAMS\Printventory"
-    
-    # Don't remove user data on uninstall
-    # RMDir /r "$LOCALAPPDATA\Printventory"
-    ExecWait 'schtasks /Delete /TN "Printventory\Database Backup" /F'
-    
-    # Instead, only remove the application files
-    RMDir /r "$INSTDIR"
-!macroend 
+  ; An update runs the old uninstaller first: keep the backup task then.
+  ${ifNot} ${isUpdated}
+    nsExec::Exec 'schtasks /Delete /TN "PrintSilo\Database Backup" /F'
+    Pop $0
+  ${endif}
+!macroend

@@ -9,31 +9,29 @@ require('./printsilo-bed-main').installMain(require('electron'));
 const printsiloDedupe = require('./printsilo-dedupe-core');
 require('./printsilo-analytics').installMain(require('electron'));
 
-// PrintSilo keeps its own data folder so it can run next to Printventory without
-// sharing a database. The first packaged launch copies an existing Printventory
-// library (database, caches, settings); the original folder is never modified.
-(function seedPrintSiloUserData() {
+const printsiloPaths = require('./printsilo-paths');
+// Windows ties notifications and taskbar grouping to this ID; it matches the installer's appId.
+if (process.platform === 'win32') app.setAppUserModelId('app.printsilo.desktop');
+
+function printsiloPathOptions() {
+  return {
+    platform: process.platform,
+    userData: app.getPath('userData'),
+    appData: app.getPath('appData'),
+    localAppData: process.env.LOCALAPPDATA
+  };
+}
+
+// The first packaged launch copies an existing Printventory library into PrintSilo's own
+// folders; the original is never modified.
+if (app.isPackaged) {
   try {
-    if (!app.isPackaged) return;
-    const fsSync = require('fs');
-    const pathMod = require('path');
-    const target = app.getPath('userData');
-    const legacy = pathMod.join(app.getPath('appData'), 'printventory');
-    if (pathMod.resolve(target) === pathMod.resolve(legacy)) return;
-    if (fsSync.existsSync(pathMod.join(target, 'data', 'printventory.db'))) return;
-    if (!fsSync.existsSync(pathMod.join(legacy, 'data', 'printventory.db'))) return;
-    fsSync.cpSync(legacy, target, {
-      recursive: true,
-      force: false,
-      errorOnExist: false,
-      // Skip lock files, backup copies and Chromium caches; they are large and rebuildable.
-      filter: (src) => !/^(Singleton(Lock|Socket|Cookie)|DevToolsActivePort|backup[-_].*\.db.*|Cache|Code Cache|GPUCache|DawnGraphiteCache|DawnWebGPUCache|Crashpad|logs)$/.test(pathMod.basename(src))
-    });
-    console.log('[PrintSilo] Copied Printventory library from', legacy);
+    const from = printsiloPaths.seedFromPrintventory(printsiloPathOptions());
+    if (from) console.log('[PrintSilo] Copied Printventory library from', from);
   } catch (error) {
     console.error('[PrintSilo] Could not copy Printventory library:', error);
   }
-})();
+}
 const fs = require('fs');
 const path = require('path');
 const supportLogs = require('./support-logs').createCapture();
@@ -11913,7 +11911,7 @@ function getDatabasePath() {
     if (process.platform === 'darwin') { // macOS
       userDataPath = path.join(app.getPath('userData'), 'data');
     } else if (process.platform === 'win32') { // Windows
-      userDataPath = path.join(process.env.LOCALAPPDATA, 'Printventory', 'data');
+      userDataPath = printsiloPaths.databaseDir(printsiloPathOptions());
     } else { // Linux and other Unix-like systems
       userDataPath = path.join(app.getPath('userData'), 'data');
     }
@@ -14202,8 +14200,7 @@ async function checkForUpdates(isBeta = false) {
         res.on('data', (chunk) => { data += chunk; });
         res.on('end', () => {
           try {
-            const tag = String(JSON.parse(data).tag_name || '').replace(/^v/i, '');
-            resolve(/^\d+\.\d+(\.\d+)?$/.test(tag) ? tag : version);
+            resolve(PRINTSILO_BRAND.releaseVersion(JSON.parse(data), process.platform) || version);
           } catch (_) {
             resolve(version);
           }

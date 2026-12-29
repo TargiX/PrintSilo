@@ -77,7 +77,7 @@ The database and thumbnails are preserved during updates. Backups are automatica
 
 ### Usage counts (PrintSilo)
 
-The macOS app sends anonymous usage counts to a self-hosted [Umami](https://umami.is) server (`stats.phosphene.cc`): a launch, once a day while it stays open, and an install event on first launch. Each carries a random ID made on your Mac, the app version, the macOS version, the language and the screen size. It never sends file names, paths, tags, printers or anything else from your library, and Umami stores no IP address. Turn it off in **Settings > Share anonymous usage counts**, or start the app with `PRINTSILO_NO_ANALYTICS=1`. The printsilo.app website counts visits the same way and respects Do Not Track and Global Privacy Control.
+The app sends anonymous usage counts to a self-hosted [Umami](https://umami.is) server (`stats.phosphene.cc`): a launch, once a day while it stays open, and an install event on first launch. Each carries a random ID made on your computer, the app version, the system version, the language and the screen size. It never sends file names, paths, tags, printers or anything else from your library, and Umami stores no IP address. Turn it off in **Settings > Share anonymous usage counts**, or start the app with `PRINTSILO_NO_ANALYTICS=1`. The printsilo.app website counts visits the same way and respects Do Not Track and Global Privacy Control.
 
 ## Server Mode
 

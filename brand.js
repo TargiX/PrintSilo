@@ -33,6 +33,18 @@
     copyrightHtml: 'Copyright (c) 2026 Printventory (TechJeeper Designs)<br>Copyright (c) 2026 Ilya Moskovkin (PrintSilo)'
   };
 
+  /**
+   * Version of a GitHub release ("v3.0.17" -> "3.0.17"), or null when there is nothing to
+   * install from it. Windows builds may lag behind the Mac ones, so there a release counts
+   * only once it has an installer.
+   */
+  function releaseVersion(release, platform) {
+    const tag = String((release && release.tag_name) || '').replace(/^v/i, '');
+    if (!/^\d+\.\d+(\.\d+)?$/.test(tag)) return null;
+    if (platform === 'win32' && !((release.assets || []).some((a) => /\.exe$/i.test(a.name)))) return null;
+    return tag;
+  }
+
   // Phrases that credit the original project keep its name.
   const KEEP = /(?:Based on|fork of|Built on) Printventory|Printventory (?:by|\(TechJeeper|project)/g;
 
@@ -231,5 +243,5 @@
     else start();
   }
 
-  return { ...BRAND, BRAND, renameText, mapUrl, brandMenuTemplate, installMain, installRenderer };
+  return { ...BRAND, BRAND, releaseVersion, renameText, mapUrl, brandMenuTemplate, installMain, installRenderer };
 });
