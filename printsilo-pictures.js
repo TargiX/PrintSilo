@@ -4,6 +4,7 @@
  * A slicer usually saves a picture in the project and the card shows that one. Without it
  * renderer.js draws the model itself. Here that picture gets the filament colors of the
  * file, a frame that follows the outline of the model, and pixels enough for a sharp screen.
+ * Pictures from before that are drawn again as they come into view.
  */
 (() => {
   'use strict';
@@ -109,4 +110,116 @@
     }
     return plain(filePath, options);
   };
+
+  /* ---------- Old pictures ---------- */
+  // Pictures drawn before 3.1 are small and in one color. They are drawn again when their card
+  // is on the screen: one at a time, and only while nothing else is waiting to be drawn.
+  // They are told by the start of the file, a clear picture of 250 by 250. Pictures out of a
+  // project or added by hand have other sizes; one that happens to have this size is told by
+  // its corners. A picture that cannot be drawn now (no such disk) stays until the next start.
+  if (!/Electron/i.test(navigator.userAgent)) return; // not in a browser on somebody's phone
+  const OLD = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAPoAAAD6CAYAAA';
+  const isOld = (picture) => typeof picture === 'string' && picture.startsWith(OLD);
+  const owners = new Map(); // picture -> file: the card of a set does not say whose picture it shows
+  const leave = new Set();
+  let timer = 0;
+  let busy = false;
+  const soon = (ms = 400) => { clearTimeout(timer); timer = setTimeout(next, ms); };
+
+  const fetchPrimary = window.fetchPrimaryThumbnailForGrid;
+  window.fetchPrimaryThumbnailForGrid = async (filePath) => {
+    const picture = await fetchPrimary(filePath);
+    if (isOld(picture)) { owners.set(picture, filePath); soon(); }
+    return picture;
+  };
+
+  const cardPath = (image) => image.closest('.file-item')?.dataset.filepath || '';
+  const fileOf = (image) => cardPath(image) || owners.get(image.src) || '';
+  const pictures = () => [...document.querySelectorAll('.file-grid img')].filter((image) => isOld(image.src));
+  const onScreen = (image) => {
+    const box = image.getBoundingClientRect();
+    return box.width > 0 && box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
+  };
+  /** Ours are clear all around the model. */
+  function clearCorners(image) {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 250, height: 250 });
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.drawImage(image, 0, 0, 250, 250);
+    return [[0, 0], [249, 0], [0, 249], [249, 249]].every(([x, y]) => context.getImageData(x, y, 1, 1).data[3] === 0);
+  }
+  const draw = (filePath) => new Promise((resolve, reject) => {
+    enqueueRenderTask({ filePath, container: document.createElement('div'), retainDetached: true, thumbPriority: THUMB_PRIORITY_BACKGROUND, resolve, reject });
+    processRenderQueue();
+  });
+
+  /** Everything that holds the old picture gets the new one. */
+  function replace(filePath, old, fresh) {
+    const swap = (list) => list.map((picture) => (picture === old ? fresh : picture));
+    const model = findKnownModel(filePath);
+    if (typeof model?.thumbnail === 'string') model.thumbnail = swap(model.thumbnail.split('::')).join('::');
+    for (const [key, list] of groupThumbnailCache) if (list.includes(old)) groupThumbnailCache.set(key, swap(list));
+    const preferred = Object.keys(groupThumbnailPreferences).filter((key) => groupThumbnailPreferences[key] === old);
+    preferred.forEach((key) => { groupThumbnailPreferences[key] = fresh; });
+    if (preferred.length) saveGroupThumbnailPreferences();
+    for (const image of pictures()) {
+      if (image.src !== old || (cardPath(image) || filePath) !== filePath) continue;
+      const wrap = image.closest('[data-thumbnails]');
+      const list = wrap && swap(JSON.parse(wrap.dataset.thumbnails));
+      if (list && !cardPath(image)) {
+        updateParentModelGroupThumbnailCarousel(wrap, image, list); // its arrows remember the pictures
+        image.src = list[Number(wrap.dataset.currentIndex)] || fresh;
+      } else {
+        if (list) wrap.dataset.thumbnails = JSON.stringify(list);
+        image.src = fresh;
+      }
+    }
+    owners.delete(old);
+  }
+
+  async function renew(image) {
+    const old = image.src;
+    const filePath = fileOf(image);
+    if (!filePath || !clearCorners(image)) return false;
+    let stored = await window.electron.getAllThumbnails(filePath);
+    if (!stored.includes(old)) { // done already, this card had not heard of it
+      if (!stored[0] || isOld(stored[0])) return false;
+      replace(filePath, old, stored[0]);
+      return true;
+    }
+    const before = stored.length;
+    const fresh = await draw(filePath);
+    if (typeof fresh !== 'string' || !fresh.startsWith('data:image') || isOld(fresh)) return false;
+    if (isFailurePlaceholderThumbnail(fresh) || await isMostlyEmptyThumbnailDataUrl(fresh)) return false;
+    stored = await window.electron.getAllThumbnails(filePath); // a picture may have been added meanwhile
+    if (!stored.includes(old)) return false;
+    stored = stored.length > before
+      ? stored.filter((picture) => picture !== old) // the project had pictures of its own, now stored
+      : stored.map((picture) => (picture === old ? fresh : picture));
+    await window.electron.saveThumbnail(filePath, stored.join('::'));
+    setCachedPrimaryThumbnail(filePath, stored[0]);
+    replace(filePath, old, stored[0]);
+    return true;
+  }
+
+  async function next() {
+    if (busy || document.hidden) return;
+    const image = pictures().find((one) => onScreen(one) && one.complete && !leave.has(fileOf(one) || one.src));
+    if (!image) return;
+    if (renderQueue.length || activeRenders || window._serverBulkThumbnailJobActive || document.querySelector('dialog[open]')) {
+      soon(1000);
+      return;
+    }
+    busy = true;
+    const name = fileOf(image) || image.src;
+    const old = image.src;
+    const done = await renew(image).catch((e) => { console.warn('[printsilo-pictures] not renewed:', e?.message); return false; });
+    if (!done || (image.isConnected && image.src === old)) leave.add(name);
+    busy = false;
+    soon(50);
+  }
+
+  document.addEventListener('scroll', () => soon(), { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => soon());
+  const grid = document.querySelector('.file-grid');
+  if (grid) new MutationObserver(() => soon()).observe(grid, { childList: true, subtree: true });
 })();
