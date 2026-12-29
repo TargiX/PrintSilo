@@ -51,19 +51,25 @@ const entry = (r) => `
 const page = fs.readFileSync(path.join(__dirname, 'changelog.template.html'), 'utf8');
 fs.writeFileSync(path.join(site, 'changelog.html'), page.replace('<!-- releases -->', () => releases.map(entry).join('\n')));
 
-// Home page: the first line under each heading of the latest stable release.
-const last = releases.find((r) => !r.prerelease);
-const parts = (last.body || '').replace(/\r/g, '').split(/^### /m).slice(1, 4).map((part) => {
+// Home page: the first line under each heading of the latest stable release. A small one is
+// filled up from the releases before it with the same first two numbers.
+const stable = releases.filter((r) => !r.prerelease);
+const last = stable[0];
+const series = version(last).split('.').slice(0, 2).join('.');
+const headings = (r) => (r.body || '').replace(/\r/g, '').split(/^### /m).slice(1).map((part) => {
   const [head, ...rest] = part.split('\n');
   const first = rest.find((l) => l.startsWith('- '));
   return first ? `\n          <div><dt>${inline(head.trim())}</dt><dd>${inline(first.slice(2).trim())}</dd></div>` : '';
-});
+}).filter(Boolean);
+const own = headings(last);
+const parts = [...own, ...stable.slice(1).filter((r) => version(r).startsWith(series + '.')).flatMap(headings)].slice(0, 3);
+const title = own.length < parts.length ? series : version(last);
 const home = path.join(site, 'index.html');
 const slot = /<!-- latest -->[\s\S]*<!-- \/latest -->/;
 const before = fs.readFileSync(home, 'utf8');
 if (!slot.test(before)) throw new Error('index.html has no "latest" block');
 fs.writeFileSync(home, before.replace(slot, () => `<!-- latest -->
-        <h2>New in ${esc(version(last))}</h2>
+        <h2>New in ${esc(title)}</h2>
         <p class="when">${date(last.published_at)}. <a href="/changelog">All releases</a></p>
         <dl>${parts.join('')}
         </dl>
