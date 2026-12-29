@@ -5803,6 +5803,13 @@ ipcMain.handle('show-message-box', async (event, options) => {
     if (process.env.PRINTVENTORY_TEST_SCAN_PATH && options.title === 'Files Skipped') {
       return { response: 0 };
     }
+    // PrintSilo: after the first scan every model is new, so "would you like to see them?" has
+    // one answer. Show the library without asking.
+    if (PRINTSILO_FORK && options.title === 'New Models Found') {
+      const found = parseInt(options.message, 10);
+      const total = cachedPrepare('SELECT COUNT(*) AS n FROM models WHERE deleted_at IS NULL').get().n;
+      if (found >= total) return { response: 1 };
+    }
     const window = BrowserWindow.fromWebContents(event.sender);
     const result = await dialog.showMessageBox(window || undefined, options);
     return result;
