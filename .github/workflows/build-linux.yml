@@ -12,6 +12,7 @@ permissions:
 
 env:
   PRINTSILO_NO_ANALYTICS: '1'
+  JOBS: max
 
 jobs:
   build:
@@ -29,7 +30,18 @@ jobs:
         run: |
           node --test tests/printsilo-paths.test.js tests/printsilo-mac-backup.test.js tests/printsilo-analytics.test.js tests/printsilo-bed.test.js tests/printsilo-dedupe.test.js
           for t in slicer-detect slicer-launch scheduled-backup path-display folder-tree-lib organize-library delete-model-file scan-skip; do node $t.test.js; done
-      - run: npm run build:linux:internal -- --publish never
+      # Electron 43 headers need GCC 13. Its C++ library goes into the module itself, because
+      # Ubuntu 22.04 and Debian 12 have an older one.
+      - name: Install GCC 13
+        run: |
+          sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
+          sudo apt-get install -yq g++-13
+      - name: Build AppImage and deb
+        env:
+          CC: gcc-13
+          CXX: g++-13
+          LDFLAGS: -static-libstdc++ -static-libgcc
+        run: npm run build:linux:internal -- --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: PrintSilo-Linux

@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: 45
     env:
       PRINTSILO_NO_ANALYTICS: '1'
+      JOBS: max
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
