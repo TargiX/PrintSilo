@@ -28,7 +28,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Unit tests
         run: |
-          node --test tests/printsilo-paths.test.js tests/printsilo-mac-backup.test.js tests/printsilo-analytics.test.js tests/printsilo-bed.test.js tests/printsilo-dedupe.test.js
+          node --test tests/printsilo-paths.test.js tests/printsilo-mac-backup.test.js tests/printsilo-analytics.test.js tests/printsilo-bed.test.js tests/printsilo-dedupe.test.js tests/printsilo-update.test.js
           for t in slicer-detect slicer-launch scheduled-backup path-display folder-tree-lib organize-library delete-model-file scan-skip; do node $t.test.js; done
       # Electron 43 headers need GCC 13. Its C++ library goes into the module itself, because
       # Ubuntu 22.04 and Debian 12 have an older one.
@@ -42,13 +42,28 @@ jobs:
           CXX: g++-13
           LDFLAGS: -static-libstdc++ -static-libgcc
         run: npm run build:linux:internal -- --publish never
+      - name: Check the files for in-app updates
+        run: node scripts/update-files.js dist
+      # Never released: the check job updates the app to it.
+      - name: Build a newer version
+        run: npm run build:linux:internal -- --publish never --config.npmRebuild=false --config.extraMetadata.version=99.0.0 --config.directories.output=dist/next
       - uses: actions/upload-artifact@v4
         with:
           name: PrintSilo-Linux
           path: |
             dist/*.AppImage
             dist/*.deb
+            dist/latest-linux.yml
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: update-check-files
+          path: |
+            dist/next/*.AppImage
+            dist/next/*.deb
+            dist/next/latest-linux.yml
+          if-no-files-found: error
+          retention-days: 1
 
   check:
     needs: build
@@ -65,6 +80,10 @@ jobs:
         with:
           name: PrintSilo-Linux
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: update-check-files
+          path: next
       - name: Set up a desktop, a stand-in slicer and a stand-in browser
         run: |
           sudo apt-get update -q
@@ -73,7 +92,9 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
           printf '#!/bin/sh\nprintf "%%s\\n" "$@" "$PATH" "$LD_LIBRARY_PATH" "$XDG_DATA_DIRS" > /tmp/slicer-args.txt\n' | sudo tee /usr/local/bin/bambu-studio
           printf '#!/bin/sh\nexit 0\n' | sudo tee /usr/local/bin/xdg-open
-          sudo chmod +x /usr/local/bin/bambu-studio /usr/local/bin/xdg-open
+          # Asks for the password on a real desktop.
+          printf '#!/bin/sh\n[ "$1" = --disable-internal-agent ] && shift\nexec sudo "$@"\n' | sudo tee /usr/local/bin/pkexec
+          sudo chmod +x /usr/local/bin/bambu-studio /usr/local/bin/xdg-open /usr/local/bin/pkexec
           chmod +x dist/*.AppImage
           echo "APPIMAGE_FILE=$(realpath dist/*.AppImage)" >> "$GITHUB_ENV"
       - name: Make a Printventory library
@@ -85,6 +106,10 @@ jobs:
           sudo apt-get install -yq ./dist/*.deb
           grep -H '^Exec' /usr/share/applications/printsilo.desktop
           xvfb-run -a -s '-screen 0 1440x900x24' node tests/installed-app-check.js again /opt/PrintSilo/printsilo
+      - name: AppImage - update from inside the app
+        run: xvfb-run -a -s '-screen 0 1440x900x24' node tests/installed-app-check.js update "$APPIMAGE_FILE" next
+      - name: deb - update from inside the app
+        run: xvfb-run -a -s '-screen 0 1440x900x24' node tests/installed-app-check.js update /opt/PrintSilo/printsilo next
       - uses: actions/upload-artifact@v4
         if: always()
         with:

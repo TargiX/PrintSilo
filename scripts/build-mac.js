@@ -55,7 +55,7 @@ warnIfNativeModulesNotWritable();
 
 const result = spawnSync(
   process.platform === 'win32' ? 'npx.cmd' : 'npx',
-  ['electron-builder', '--mac', '--universal'],
+  ['electron-builder', '--mac', '--universal', '--publish', 'never'],
   { cwd: projectRoot, stdio: 'inherit', shell: false }
 );
 

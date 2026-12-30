@@ -425,6 +425,7 @@ contextBridge.exposeInMainWorld('electron', {
       'execute-client-command',
       'download-model',
       'start-print-roulette',
+      'printsilo-update',
     ];
     if (validChannels.includes(channel)) {
       ipcRenderer.on(channel, (event, ...args) => callback(...args));

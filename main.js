@@ -11,6 +11,14 @@ printsiloPictures.installMain(require('electron'));
 const printsiloMissing = require('./printsilo-missing');
 const printsiloDedupe = require('./printsilo-dedupe-core');
 require('./printsilo-analytics').installMain(require('electron'));
+const printsiloUpdate = require('./printsilo-update');
+printsiloUpdate.installMain(require('electron'), {
+  beforeQuit: async () => {
+    await finishQuitBackups();
+    quitBackupFinished = true;
+  }
+});
+if (printsiloUpdate.handles()) PRINTSILO_BRAND.setCheckForUpdates(() => printsiloUpdate.checkNow());
 
 const printsiloPaths = require('./printsilo-paths');
 // Windows ties notifications and taskbar grouping to this ID; it matches the installer's appId.
@@ -14211,6 +14219,9 @@ ipcMain.handle('delete-thumbnail', async (event, filePath, index) => {
 // Update the checkForUpdates function to track user's response
 async function checkForUpdates(isBeta = false) {
   if (PRINTSILO_FORK) {
+    // The app offers updates itself (printsilo-update.js); what follows is for server mode
+    // and development runs.
+    if (printsiloUpdate.handles()) return version;
     // PrintSilo: latest GitHub release of the fork (tag "vX.Y.Z"); falls back to the
     // running version, which shows no dialog.
     return new Promise((resolve) => {

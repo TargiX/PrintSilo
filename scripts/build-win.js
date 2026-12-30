@@ -70,7 +70,9 @@ if (eb.status !== 0 && eb.status != null) {
 let promoted = 0;
 if (fs.existsSync(stagingAbs)) {
   for (const name of fs.readdirSync(stagingAbs)) {
-    if (name.startsWith('PrintSilo-Setup') && name.endsWith('.exe')) {
+    if (name === 'latest.yml') { // what in-app updates read (printsilo-update.js)
+      fs.copyFileSync(path.join(stagingAbs, name), path.join(distDir, name));
+    } else if (name.startsWith('PrintSilo-Setup') && name.endsWith('.exe')) {
       const src = path.join(stagingAbs, name);
       const dest = path.join(distDir, name);
       fs.copyFileSync(src, dest);

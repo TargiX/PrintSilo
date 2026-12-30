@@ -6,6 +6,7 @@
  *   node tests/installed-app-check.js old-library <program>       make a Printventory library
  *   node tests/installed-app-check.js app <program>               first launch, scan, slicer
  *   node tests/installed-app-check.js again <program>             later launch, library still there
+ *   node tests/installed-app-check.js update <program> <folder>    updates itself to the version in the folder
  *   node tests/installed-app-check.js after-uninstall <program>   Windows only
  */
 'use strict';
@@ -14,6 +15,7 @@ const assert = require('assert');
 const { execFileSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
+const http = require('http');
 const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -21,7 +23,9 @@ const { zipSync } = require('fflate');
 const { _electron: electron } = require('playwright');
 const { acceptTerms } = require('./test-utils');
 
-const [step, exe] = process.argv.slice(2);
+const yaml = require('js-yaml');
+
+const [step, exe, nextDir] = process.argv.slice(2);
 const WINDOWS = process.platform === 'win32';
 const DATA = WINDOWS ? process.env.LOCALAPPDATA : path.join(os.homedir(), '.config');
 const OLD_DB = path.join(DATA, WINDOWS ? 'Printventory' : 'printventory', 'data', 'printventory.db');
@@ -55,11 +59,11 @@ async function closeOnboarding(page) {
   }
 }
 
-async function launch({ scan, env = {}, args = [] }) {
+async function launch({ scan, env = {}, args = [], program = exe }) {
   const fullEnv = { ...process.env, PRINTSILO_NO_ANALYTICS: '1', PRINTVENTORY_TEST_SCAN_PATH: scan, ...env };
   delete fullEnv.ELECTRON_RUN_AS_NODE;
   // The runner has no graphics card; a real PC does not need this switch.
-  const app = await electron.launch({ executablePath: exe, args: ['--enable-unsafe-swiftshader', ...args], env: fullEnv, timeout: 60000 });
+  const app = await electron.launch({ executablePath: program, args: ['--enable-unsafe-swiftshader', ...args], env: fullEnv, timeout: 60000 });
   app.process().stdout.on('data', (d) => fs.appendFileSync(path.join(SHOTS, `${step}.log`), d));
   app.process().stderr.on('data', (d) => fs.appendFileSync(path.join(SHOTS, `${step}.log`), d));
   const page = await app.firstWindow();
@@ -168,6 +172,77 @@ async function again() {
   await app.close();
 }
 
+/** Stands in for GitHub: the list of releases and the files of one of them. */
+function releaseServer(version) {
+  const tag = `v${version}`;
+  const assets = fs.readdirSync(nextDir).filter((name) => /\.(yml|exe|AppImage|deb)$/.test(name));
+  const asked = [];
+  const server = http.createServer((req, res) => {
+    asked.push(`${req.method} ${req.url} ${req.headers.range || ''}`.trim());
+    if (req.url === '/releases') {
+      res.end(JSON.stringify([{ tag_name: tag, draft: false, prerelease: false, assets: assets.map((name) => ({ name })) }]));
+      return;
+    }
+    const name = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(`/download/${tag}/`, '');
+    if (!assets.includes(name)) { res.writeHead(404).end(); return; }
+    const file = path.join(nextDir, name);
+    const { size } = fs.statSync(file);
+    const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || ''); // GitHub answers one range at a time too
+    const start = range ? Number(range[1]) : 0;
+    const end = range && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    res.writeHead(range ? 206 : 200, { 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', ...(range && { 'Content-Range': `bytes ${start}-${end}/${size}` }) });
+    fs.createReadStream(file, { start, end }).pipe(res);
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, asked, url: `http://127.0.0.1:${server.address().port}` })));
+}
+
+/** Process ids of every running PrintSilo. */
+function running() {
+  try {
+    const out = WINDOWS
+      ? execFileSync('tasklist', ['/FI', 'IMAGENAME eq PrintSilo.exe', '/FO', 'CSV', '/NH'], { encoding: 'utf8' })
+      : execFileSync('pgrep', ['-f', 'printsilo[.]bin'], { encoding: 'utf8' });
+    return WINDOWS ? [...out.matchAll(/^"PrintSilo\.exe","(\d+)"/gm)].map((m) => m[1]) : out.trim().split('\n').filter(Boolean);
+  } catch (_) { return []; } // pgrep answers 1 when there is none
+}
+
+/** The app finds a newer version, downloads it, replaces itself and opens again. */
+async function update() {
+  const { version } = yaml.load(fs.readFileSync(path.join(nextDir, WINDOWS ? 'latest.yml' : 'latest-linux.yml'), 'utf8'));
+  const { server, asked, url } = await releaseServer(version);
+  const { app, page } = await launch({ scan: WORK, env: { PRINTSILO_UPDATE_SERVER: url } });
+  const before = await count(page);
+  const old = await page.evaluate(() => window.electron.getAppVersion());
+  assert.notStrictEqual(old, version);
+  const button = page.locator('.ps-update-go');
+  await until('the new version is ready', async () => (await button.isVisible()) && (await button.textContent()) === 'Restart', 240000);
+  await page.screenshot({ path: path.join(SHOTS, 'update-ready.png') });
+  console.log('asked the server for:', asked.length, asked.slice(0, 6));
+
+  const pids = running();
+  const closed = new Promise((resolve) => app.once('close', resolve));
+  await button.click({ noWaitAfter: true });
+  await Promise.race([closed, wait(120000).then(() => { throw new Error('The old version did not close'); })]);
+  await until('PrintSilo opened again by itself', () => running().some((pid) => !pids.includes(pid)), 180000);
+  await wait(8000);
+  assert.ok(running().length, 'and stays open');
+  if (WINDOWS) execFileSync('taskkill', ['/F', '/T', '/IM', 'PrintSilo.exe']);
+  else execFileSync('pkill', ['-f', 'printsilo[.]bin']);
+  await until('it is closed', () => !running().length, 30000);
+
+  // An AppImage with the version in its name gets the new name.
+  const program = fs.existsSync(exe) ? exe : path.join(path.dirname(exe), path.basename(exe).replace(old, version));
+  const next = await launch({ scan: WORK, env: { PRINTSILO_UPDATE_SERVER: url }, program });
+  assert.strictEqual(await next.page.evaluate(() => window.electron.getAppVersion()), version);
+  assert.strictEqual(await count(next.page), before, 'the library is the same');
+  await wait(4000);
+  assert.ok(!(await next.page.locator('.ps-update').isVisible()), 'nothing more to update');
+  await next.page.screenshot({ path: path.join(SHOTS, 'update-done.png') });
+  await next.app.close();
+  server.close();
+  console.log(`ok ${old} became ${version}`);
+}
+
 function afterUninstall() {
   assert.ok(!fs.existsSync(exe), 'PrintSilo is gone');
   assert.ok(fs.existsSync(NEW_DB), 'the PrintSilo library stays');
@@ -180,5 +255,5 @@ function afterUninstall() {
 
 fs.mkdirSync(SHOTS, { recursive: true });
 Promise.resolve()
-  .then({ 'old-library': oldLibrary, app: appCheck, again, 'after-uninstall': afterUninstall }[step])
+  .then({ 'old-library': oldLibrary, app: appCheck, again, update, 'after-uninstall': afterUninstall }[step])
   .then(() => process.exit(0), (error) => { console.error('FAIL', error); process.exit(1); });

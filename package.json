@@ -84,6 +84,15 @@
     "appId": "app.printsilo.desktop",
     "copyright": "Copyright © 2026 Ilya Moskovkin. Based on Printventory © 2026 TechJeeper Designs (MIT).",
     "afterPack": "scripts/after-pack-linux-sandbox.js",
+    "publish": {
+      "provider": "github",
+      "owner": "TargiX",
+      "repo": "PrintSilo"
+    },
+    "detectUpdateChannel": false,
+    "dmg": {
+      "writeUpdateInfo": false
+    },
     "mac": {
       "category": "public.app-category.utilities",
       "icon": "logo.icns",
@@ -94,6 +103,12 @@
       "target": [
         {
           "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "zip",
           "arch": [
             "universal"
           ]
@@ -241,6 +256,8 @@
       "printsilo-missing.js",
       "printsilo-missing-ui.js",
       "printsilo-analytics.js",
+      "printsilo-update.js",
+      "printsilo-update-ui.js",
       "printsilo-paths.js",
       "preview-wall.css",
       "thumbnail-progress.css",
@@ -389,6 +406,7 @@
     "better-sqlite3": "^12.11.1",
     "chart.js": "^4.4.0",
     "dotenv": "^17.4.2",
+    "electron-updater": "^6.8.11",
     "express": "^4.18.2",
     "fflate": "^0.8.1",
     "fs": "^0.0.1-security",

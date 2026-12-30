@@ -30,7 +30,7 @@
       ${if} $0 == error
         Abort
       ${endif}
-      ${NSD_CreateLabel} 0 0 100% 24u "Your library, settings and model files stay on this computer. At startup PrintSilo asks GitHub whether there is a newer version."
+      ${NSD_CreateLabel} 0 0 100% 24u "Your library, settings and model files stay on this computer. PrintSilo asks GitHub for new versions and downloads them."
       Pop $0
       ${NSD_CreateLabel} 0 30u 100% 40u "It can also send anonymous usage counts to stats.phosphene.cc: that the app was installed or opened, the app and system version, the language and the screen size, with a random ID. Never file names, paths or anything from your library."
       Pop $0

@@ -67,7 +67,11 @@ Get PrintSilo from [Releases](https://github.com/TargiX/PrintSilo/releases):
 - **Windows 10 and 11** (beta): `PrintSilo-Setup-<version>.exe`. It is not signed yet, so Windows may show "Windows protected your PC": choose **More info > Run anyway**. See the [Code signing policy](#code-signing-policy).
 - **Linux** (beta): `PrintSilo-<version>-amd64.deb`, or `PrintSilo-<version>-x86_64.AppImage` for other distributions. Needs Ubuntu 22.04, Debian 12 or newer. The AppImage also needs FUSE 2 (`libfuse2`, on Ubuntu 24.04 `libfuse2t64`).
 
-Betas are marked **Pre-release** on that page, and the app does not offer them as updates.
+Betas are marked **Pre-release** on that page. The app offers a beta only if you already run one.
+
+### Updates
+
+From version 3.1.2 PrintSilo updates itself. It looks for a new version at startup and every six hours, downloads it in the background and shows **Restart** at the top of the sidebar. On macOS and Windows a downloaded update is also installed when you close the app. For the `.deb` package Linux asks for your password. **Check for Updates…** is in the PrintSilo menu on macOS and in **Help** on Windows and Linux; **Settings > General > Download updates automatically** turns the background download off.
 
 ### Data Storage
 
@@ -1087,7 +1091,7 @@ PrintSilo is a fork of [Printventory](https://github.com/TechJeeper/Printventory
 
 PrintSilo keeps your library, settings and model files on your own computer or server. It contacts other systems only for:
 
-- **Update check:** at startup it asks GitHub for the latest PrintSilo release. No library data is sent.
+- **Updates:** at startup and every six hours it asks GitHub for new PrintSilo releases, and downloads a newer one from there. No library data is sent.
 - **Usage counts:** anonymous launch and install counts go to `stats.phosphene.cc`, a server run by the PrintSilo author. [Usage counts](#usage-counts-printsilo) lists what is sent. On by default; turn them off in the Windows installer or in **Settings > Share anonymous usage counts**.
 - **AI tagging:** only when you use it, the model details needed for tag suggestions go to the AI service chosen in settings (by default [Puter](https://puter.com)). That service's privacy policy applies.
 - **Ask ChatGPT:** only when you use it, PrintSilo copies the model file to the clipboard and opens ChatGPT. Nothing is sent until you paste the file there.

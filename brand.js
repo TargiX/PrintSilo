@@ -113,7 +113,7 @@
   const HELP_LAYOUT = [
     ['Quick Start Guide', 'Keyboard Shortcuts', 'Server Mode Guide'],
     ['Report a Problem', 'PrintSilo on GitHub'],
-    ['Based on Printventory by TechJeeper', 'About']
+    ['Check for Updates…', 'Based on Printventory by TechJeeper', 'About']
   ];
   // Help held a manager's window and a developer's tool.
   const HELP_TO_TOOLS = new Set(['Library Stats', 'Debug Console']);
@@ -170,10 +170,17 @@
     const theme = settings && settings.submenu.find((item) => item.label === 'Theme');
     if (!file || !theme) return items;
     const open = { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: theme.click };
-    return items.filter((item) => item !== settings)
-      .map((item) => (item === file ? { ...file, submenu: [open, { type: 'separator' }, ...file.submenu] } : item));
+    // On a Mac updates are looked for in the menu named after the app, elsewhere in Help.
+    const mac = process.platform === 'darwin';
+    const update = checkForUpdates ? [{ label: 'Check for Updates…', click: () => checkForUpdates() }] : [];
+    return items.filter((item) => item !== settings).map((item) => {
+      if (item === file) return { ...file, submenu: [...(mac ? update : []), open, { type: 'separator' }, ...file.submenu] };
+      if (item && item.label === 'Help' && Array.isArray(item.submenu) && !mac) return { ...item, submenu: [...item.submenu, ...update] };
+      return item;
+    });
   }
 
+  let checkForUpdates = null;
   /** A new issue on GitHub that already says which version and which system. */
   const reportUrl = (about) => `${REPO}/issues/new?body=${encodeURIComponent(`What happened:\n\n\nHow to repeat it:\n\n\n${about}`)}`;
   let report = () => {};
@@ -318,5 +325,8 @@
     else start();
   }
 
-  return { ...BRAND, BRAND, releaseVersion, renameText, mapUrl, reportUrl, brandMenuTemplate, installMain, installRenderer };
+  /** The menu item is there only in a copy that can look for updates (printsilo-update.js). */
+  const setCheckForUpdates = (run) => { checkForUpdates = run; };
+
+  return { ...BRAND, BRAND, setCheckForUpdates, releaseVersion, renameText, mapUrl, reportUrl, brandMenuTemplate, installMain, installRenderer };
 });
