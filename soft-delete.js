@@ -68,7 +68,7 @@ function restore(db, removedOrModelId) {
       : null;
     if (stillThere) {
       db.prepare('UPDATE models SET deleted_at = NULL WHERE id = ?').run(modelId);
-      db.prepare('DELETE FROM removed_models WHERE id = ?').run(id);
+      db.prepare('DELETE FROM removed_models WHERE id = ?').run(snapRow.id);
       return db.prepare('SELECT * FROM models WHERE id = ?').get(modelId);
     }
     // Row was hard-deleted — re-insert from snapshot
@@ -85,7 +85,7 @@ function restore(db, removedOrModelId) {
     const result = db.prepare(
       `INSERT INTO models (${insertCols.join(',')}) VALUES (${insertCols.map(() => '?').join(',')})`
     ).run(...insertCols.map((c) => snap[c]));
-    db.prepare('DELETE FROM removed_models WHERE id = ?').run(id);
+    db.prepare('DELETE FROM removed_models WHERE id = ?').run(snapRow.id);
     return db.prepare('SELECT * FROM models WHERE id = ?').get(result.lastInsertRowid);
   }
 

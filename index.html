@@ -2512,7 +2512,7 @@ docker run -d --name printventory-server -p 5000:5000 -v printventory-data:/root
               </svg>
             </button>
           </div>
-          <p class="setting-description">Soft-deleted library entries. Restore anytime before purge.</p>
+          <p class="setting-description">Models you removed from the library. Their files were not touched.</p>
           <div class="recently-removed-toolbar">
             <button type="button" id="purge-trash-button">Purge older than 30 days</button>
           </div>
@@ -3361,6 +3361,7 @@ docker run -d --name printventory-server -p 5000:5000 -v printventory-data:/root
   <script src="printsilo-stats.js"></script>
   <script src="printsilo-help.js"></script>
   <script src="printsilo-pictures.js"></script>
+  <script src="printsilo-missing-ui.js"></script>
 
   <!-- Add this template for slicer entries -->
   <template id="slicer-entry-template">

@@ -238,6 +238,8 @@
       "printsilo-bed-main.js",
       "printsilo-pictures.js",
       "printsilo-pictures-main.js",
+      "printsilo-missing.js",
+      "printsilo-missing-ui.js",
       "printsilo-analytics.js",
       "printsilo-paths.js",
       "preview-wall.css",

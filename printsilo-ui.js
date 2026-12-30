@@ -855,11 +855,19 @@
       } catch (_) { list = []; }
       if (Array.isArray(list) && list.length === 1 && Array.isArray(list[0])) list = list[0];
       slicers = (Array.isArray(list) ? list : []).filter((s) => s && s.name && s.path);
+      await Promise.all(slicers.map(loadIcon));
       pending = null;
       return slicers;
     })();
     return pending;
   }
+
+  // The slicer's own icon, as the system shows it; the printer glyph where there is none.
+  const icons = new Map(); // path -> data URL or null
+  async function loadIcon({ path }) {
+    if (!icons.has(path)) icons.set(path, await window.electron.invoke?.('printsilo-slicer-icon', path).catch(() => null));
+  }
+  const iconHtml = ({ path }) => (icons.get(path) ? `<img class="ps-slicer-icon is-own" src="${icons.get(path)}" alt="" draggable="false">` : ICON_PRINTER);
 
   function defaultSlicer(list) {
     const saved = readStore();
@@ -894,7 +902,7 @@
       const main = split.querySelector('.ps-slicer-main');
       if (current && main) {
         // "Bambu Studio" reads as "Bambu" on a tile; one-word names stay whole.
-        main.innerHTML = ICON_PRINTER + '<span class="ps-slicer-label"></span>';
+        main.innerHTML = iconHtml(current) + '<span class="ps-slicer-label"></span>';
         main.lastChild.textContent = current.name.split(/\s+/)[0] || current.name;
         main.title = `Open in ${current.name}`;
       }
@@ -916,7 +924,7 @@
       item.setAttribute('role', 'menuitem');
       item.className = 'ps-slicer-menu-item';
       item.title = slicer.path;
-      item.innerHTML = `<span class="ps-slicer-check">${slicer === current ? ICON_CHECK : ''}</span><span></span>`;
+      item.innerHTML = `<span class="ps-slicer-check">${slicer === current ? ICON_CHECK : ''}</span>${iconHtml(slicer)}<span></span>`;
       item.lastChild.textContent = slicer.name;
       item.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -997,5 +1005,16 @@
   window.addEventListener('resize', closeMenu);
   // Slicers added or removed in Settings show up the next time the window gets focus.
   window.addEventListener('focus', () => { slicers = null; });
+  // The same icons in the 3D view: "Send to Slicer" lists the names only.
+  const previewMenu = document.getElementById('preview-slicer-menu');
+  if (previewMenu) {
+    new MutationObserver(async () => {
+      const list = await loadSlicers();
+      for (const item of previewMenu.querySelectorAll('.preview-slicer-menu-item:not(:has(.ps-slicer-icon))')) {
+        const slicer = list.find((one) => one.path === item.title);
+        if (slicer) item.insertAdjacentHTML('afterbegin', iconHtml(slicer));
+      }
+    }).observe(previewMenu, { childList: true });
+  }
   window.PrintSiloSlicer = { loadSlicers, closeMenu };
 })();

@@ -217,7 +217,9 @@
     } catch (e) { console.error('[brand] menu hook failed:', e); }
     try {
       const open = shell.openExternal.bind(shell);
-      shell.openExternal = (url, options) => open(mapUrl(url), options);
+      // Tests press every button and say yes to every question: nothing of that goes to the browser.
+      const quiet = process.env.PRINTVENTORY_SUPPRESS_DIALOGS === '1';
+      shell.openExternal = (url, options) => (quiet ? Promise.resolve() : open(mapUrl(url), options));
     } catch (e) { console.error('[brand] openExternal hook failed:', e); }
     try {
       ['showMessageBox', 'showMessageBoxSync'].forEach((fn) => {

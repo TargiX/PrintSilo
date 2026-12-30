@@ -6,7 +6,9 @@ const PRINTSILO_BRAND = require('./brand');
 PRINTSILO_BRAND.installMain(require('electron'));
 require('./ask-chatgpt').installMain(require('electron'));
 require('./printsilo-bed-main').installMain(require('electron'));
-require('./printsilo-pictures-main').installMain(require('electron'));
+const printsiloPictures = require('./printsilo-pictures-main');
+printsiloPictures.installMain(require('electron'));
+const printsiloMissing = require('./printsilo-missing');
 const printsiloDedupe = require('./printsilo-dedupe-core');
 require('./printsilo-analytics').installMain(require('electron'));
 
@@ -5180,6 +5182,12 @@ async function removeNonExistentFiles(scanDirectoryPath, window = null, excludeD
       return { collected: filesToDelete, count: 0 };
     }
 
+    // PrintSilo: nothing is deleted, so there is nothing to confirm. What is known about these
+    // files waits for them and comes back with them.
+    if (PRINTSILO_FORK && filesToDelete.length > 0 && !process.env.PRINTVENTORY_TEST_SCAN_PATH) {
+      return printsiloMissing.keep(db, filesToDelete);
+    }
+
     // If there are files to delete, show confirmation dialog
     if (filesToDelete.length > 0) {
       // Get the window to show dialog - use provided window, mainWindow, or any available window
@@ -5536,6 +5544,20 @@ async function scanDirectoryHandler(event, directoryPath, options = {}) {
             }
             await ingestChain;
 
+            // PrintSilo: files that came back or moved get their tags, notes and prints again.
+            let found = { back: 0, moved: 0 };
+            try {
+              found = await printsiloMissing.afterScan(db, {
+                fresh: ingestState.newFilePaths,
+                gone: pendingMissing.filter((f) => f.reason === 'missing').map((f) => f.id),
+                hashOf: calculateFileHash
+              });
+              ingestState.newFilesCount -= found.back + found.moved;
+              ingestState.newFilePaths = found.fresh;
+            } catch (foundErr) {
+              console.error('[PrintSilo] Matching found files with missing ones:', foundErr);
+            }
+
             const files = ingestState.files;
             const totalFiles = message.result.totalFiles;
             const newFilesCount = ingestState.newFilesCount;
@@ -5549,19 +5571,20 @@ async function scanDirectoryHandler(event, directoryPath, options = {}) {
               const remaining = pendingMissing.filter(
                 (f) => !ingestState.movedFromPaths.has(f.filePath)
               );
-              if (remaining.length > 0) {
-                const removedCount = await removeNonExistentFiles(
+              // On Linux the folder of a disk that is not mounted is still there, empty. The library stays as it is.
+              const unmounted = process.platform === 'linux' && !files.length && remaining.every((f) => f.reason === 'missing');
+              let missing = 0;
+              if (remaining.length > 0 && !unmounted) {
+                missing = await removeNonExistentFiles(
                   directoryPath,
                   window,
                   excludeDirectories
                 );
-                if (removedCount > 0) {
-                  try {
-                    event.sender.send('db-cleanup', {
-                      message: `Removed ${removedCount} non-existent files from directory ${directoryPath}`
-                    });
-                  } catch (_) { /* sender may be gone */ }
-                }
+              }
+              if (missing > 0 || found.back || found.moved) {
+                try {
+                  event.sender.send('db-cleanup', { missing, back: found.back, moved: found.moved });
+                } catch (_) { /* sender may be gone */ }
               }
             } catch (missErr) {
               console.error('Post-scan missing-file cleanup:', missErr);
@@ -5750,7 +5773,7 @@ ipcMain.handle('update-models-batch', async (event, modelDataBatch) => {
 
 ipcMain.handle('save-thumbnail', async (event, filePath, thumbnail) => {
   try {
-    await saveThumbnail(filePath, thumbnail);
+    await saveThumbnail(filePath, printsiloPictures.besideAdded(readThumbnailColumn(filePath), thumbnail, filePath));
     return true;
   } catch (error) {
     console.error('Error saving thumbnail:', error);
@@ -7204,6 +7227,7 @@ ipcMain.handle('dedup-match-moves', async (event, missingPaths, newFiles) =>
 );
 
 // --- Soft delete / trash / undo ---
+printsiloMissing.installMain({ ipcMain }, () => db);
 ipcMain.handle('soft-delete-model', async (event, modelId) =>
   softDelete.softRemoveFromLibrary(db, modelId)
 );
@@ -7678,6 +7702,7 @@ ipcHandlerRegistry.set('save-setting', saveSettingHandler);
 
 ipcMain.handle('purge-thumbnails', async () => {
   try {
+    printsiloPictures.keepAdded(db);
     cachedPrepare('UPDATE models SET thumbnail = NULL').run();
     return true;
   } catch (error) {
@@ -7725,6 +7750,7 @@ async function startServerThumbnailJobInternal(mode) {
 
   try {
     if (jobMode === 'all') {
+      printsiloPictures.keepAdded(db);
       cachedPrepare('UPDATE models SET thumbnail = NULL').run();
     }
     sendToThumbnailWorker('run-server-thumbnail-job', { mode: jobMode });
@@ -7980,7 +8006,7 @@ function setDefaultThumbnailIndex(thumbnailString, index) {
 async function saveThumbnail(filePath, thumbnail) {
   try {
     const { value } = compressThumbnailBlob(thumbnail);
-    cachedPrepare('UPDATE models SET thumbnail = ? WHERE filePath = ?').run(value, filePath);
+    cachedPrepare('UPDATE models SET thumbnail = ? WHERE filePath = ?').run(printsiloPictures.withKept(db, filePath, value), filePath);
     return true;
   } catch (error) {
     console.error('Error saving thumbnail:', error);
@@ -9667,6 +9693,7 @@ function purgeAllModels(database) {
       database.prepare(`DELETE FROM "${quoted}"`).run();
     }
     if (nameSet.has('models')) database.prepare('DELETE FROM models').run();
+    if (nameSet.has('missing_models')) database.prepare('DELETE FROM missing_models').run();
     if (nameSet.has('tags') && nameSet.has('model_tags')) {
       database.prepare('DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM model_tags)').run();
     }
@@ -10113,6 +10140,7 @@ ipcMain.handle('show-context-menu', async (event, fileIdentifier) => {
         label: slicer.name,
         slicerName: slicer.name,
         slicerPath: slicer.path,
+        icon: printsiloPictures.menuIcon(slicer.path),
         click: async () => {
           try {
             // Browser clients launch the helper. Do not start a slicer inside Docker.
@@ -14090,7 +14118,7 @@ ipcMain.handle('add-multiple-thumbnails', async (event, filePath, imageDataUrls)
     const verifyThumbnail = readThumbnailColumn(filePath);
     const verifyCount = verifyThumbnail ? parseThumbnails(verifyThumbnail).length : 0;
     
-    if (verifyCount !== finalCount) {
+    if (verifyCount < finalCount) { // more: pictures added by hand have joined (printsilo-pictures-main.js)
       // Try to save again
       await saveThumbnail(filePath, updatedThumbnail);
     }

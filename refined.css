@@ -3475,6 +3475,16 @@ dialog.modal .dialog-buttons > #filament-manager-close {
 .file-grid.preview-wall .ps-slicer-split .ps-slicer-main { padding-top: 0; padding-bottom: 0; display: inline-flex; align-items: center; }
 .file-grid.preview-wall .ps-slicer-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-grid.preview-wall .ps-slicer-icon { display: none; flex: 0 0 auto; }
+.ps-slicer-icon.is-own { width: 16px; height: 16px; flex: none; object-fit: contain; }
+.file-grid.preview-wall .ps-slicer-icon.is-own { display: block; width: 16px; height: 16px; }
+.file-grid.preview-wall .ps-slicer-split .ps-slicer-main:has(.is-own) { max-width: 96px; padding-left: 6px; gap: 5px; }
+.ps-slicer-menu .ps-slicer-icon:not(.is-own) { width: 16px; color: var(--ui-text-2); }
+#preview-dialog .preview-slicer-menu-item:has(.ps-slicer-icon) {
+  display: flex !important;
+  justify-content: flex-start !important;
+  align-items: center;
+  gap: 8px;
+}
 /* Small tiles: the printer glyph stands in for the slicer name (full name on hover). */
 @container (max-width: 175px) {
   .file-grid.preview-wall .ps-slicer-icon { display: block; }
@@ -6704,4 +6714,63 @@ body.mobile-ui .file-grid.preview-wall .parent-model-group-preview .parent-model
   font-size: 13px !important;
   font-weight: 650 !important;
   line-height: 16px !important;
+}
+
+/* ---------- Missing files, in Recently Removed (printsilo-missing-ui.js) ---------- */
+.ps-missing:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 24px;
+  padding: 0 0 24px;
+  border-bottom: 1px solid var(--ui-line);
+}
+.ps-missing h4:not(#_) {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-text);
+}
+.ps-missing .setting-description:not(#_) {
+  margin: 0;
+}
+.ps-missing-list {
+  align-self: stretch;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.ps-missing-row {
+  display: flex;
+  gap: 12px;
+  padding: 6px 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ui-text);
+}
+.ps-missing-row > span:first-child {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ps-missing-folder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-text-2);
+}
+.ps-missing-forget:not(#_) {
+  height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  background: var(--ui-raised);
+  border: 0;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--ui-text);
+}
+.ps-missing-forget:not(#_):hover {
+  background: var(--ui-hover);
 }

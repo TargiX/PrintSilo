@@ -359,7 +359,7 @@ test.describe('Printventory full application E2E', () => {
     expect(await getViewCount(window)).toBeGreaterThan(0);
 
     await clearAllFilters(window);
-    await selectFilter('tag-filter', { label: 'e2e-tag' });
+    await selectFilter('tag-filter', { value: 'e2e-tag' });
     await applyFilters(window);
     expect(await getViewCount(window)).toBeGreaterThan(0);
     await clearAllFilters(window);

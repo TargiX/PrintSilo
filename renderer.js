@@ -22762,8 +22762,11 @@ document.getElementById('delete-selected-button')?.addEventListener('click', asy
 
 // Add a semantic version comparison function at an appropriate place in the file
 function compareVersions(v1, v2) {
-  const parts1 = v1.split('.').map(Number);
-  const parts2 = v2.split('.').map(Number);
+  // "3.1.2-beta.1" is newer than 3.1.1 and older than 3.1.2
+  const [number1, beta1] = String(v1).split('-');
+  const [number2, beta2] = String(v2).split('-');
+  const parts1 = number1.split('.').map(Number);
+  const parts2 = number2.split('.').map(Number);
   
   for (let i = 0; i < Math.max(parts1.length, parts2.length); i++) {
     const p1 = parts1[i] || 0;
@@ -22773,7 +22776,8 @@ function compareVersions(v1, v2) {
     if (p1 > p2) return 1;
   }
   
-  return 0;
+  if (!beta1 !== !beta2) return beta1 ? -1 : 1;
+  return beta1 ? Math.sign(beta1.localeCompare(beta2, 'en', { numeric: true })) : 0;
 }
 
 // Add this event handler after the other window.electron.on handlers

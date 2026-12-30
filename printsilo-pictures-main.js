@@ -5,6 +5,8 @@
  * Answers 'printsilo-colored-3mf' (filePath) with the same JSON the 3D preview gets, or null
  * when the file names no filament colors. The preview's own channel cannot be used here: it
  * stops whatever it was reading for the sake of the newest request, and cards ask by the dozen.
+ * Answers 'printsilo-slicer-icon' (path of the program) with its own icon, for the buttons.
+ * Keeps pictures added by hand through "Regenerate Thumbnails": keepAdded, withKept, besideAdded.
  */
 'use strict';
 
@@ -78,9 +80,167 @@ function sendPngToAi({ BrowserWindow }) {
   };
 }
 
+/* ---------- Pictures added by hand ---------- */
+// "Regenerate Thumbnails" empties every model and draws it anew, and what a person had added
+// was gone. It is put aside first and joins the new picture when that is saved. Pictures out
+// of a project cannot be told from added ones, so they are put aside as well; the same
+// picture is then not taken twice.
+const DRAWN_BEFORE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAPoAAAD6CAYAAA'; // 250 by 250
+const DRAWN = '*'; // where the drawn picture stood among the others
+let anyKept = true; // until the first look
+
+function pixels(picture, size) {
+  const image = require('electron').nativeImage.createFromDataURL(picture);
+  if (image.isEmpty()) return null;
+  return { ratio: image.getAspectRatio(), bitmap: image.resize({ width: size, height: size }).toBitmap() };
+}
+
+/** "Model may be corrupted" and the like: a plate of one color, where a model has clear corners. */
+function isPlate(picture) {
+  if (!picture.startsWith(DRAWN_BEFORE)) return false;
+  const { bitmap } = pixels(picture, 250) || {};
+  if (!bitmap) return false;
+  const corner = (x, y) => bitmap.readUInt32LE((y * 250 + x) * 4);
+  return corner(0, 0) >>> 24 === 255 && [[249, 0], [0, 249], [249, 249]].every(([x, y]) => corner(x, y) === corner(0, 0));
+}
+
+function isDrawn(picture, alone) {
+  if (!picture.startsWith('data:image') || picture.startsWith('data:image/svg')) return true;
+  if (picture.startsWith('data:image/webp')) { // ours: clear, 500 by 500
+    const head = Buffer.from(picture.slice(picture.indexOf(',') + 1).slice(0, 44), 'base64');
+    return head.toString('latin1', 12, 16) === 'VP8X' && (head[20] & 16) > 0 && head.readUIntLE(24, 3) === 499 && head.readUIntLE(27, 3) === 499;
+  }
+  if (!picture.startsWith(DRAWN_BEFORE)) return false;
+  if (alone) return true;
+  const { bitmap } = pixels(picture, 250) || {};
+  return !bitmap || bitmap[3] === 0 || isPlate(picture);
+}
+
+/** The same picture, also when one of the two was packed anew. */
+function alike(a, b) {
+  if (a === b) return true;
+  const [x, y] = [pixels(a, 16), pixels(b, 16)];
+  if (!x || !y || Math.abs(x.ratio - y.ratio) > 0.02) return false;
+  let sum = 0;
+  for (let i = 0; i < x.bitmap.length; i += 1) sum += Math.abs(x.bitmap[i] - y.bitmap[i]);
+  return sum / x.bitmap.length < 6;
+}
+
+/** Before all pictures are emptied. */
+function keepAdded(db) {
+  db.prepare(`CREATE TABLE IF NOT EXISTS kept_pictures (
+    model_id INTEGER PRIMARY KEY, pictures TEXT NOT NULL,
+    FOREIGN KEY (model_id) REFERENCES models(id) ON DELETE CASCADE)`).run();
+  const ids = db.prepare("SELECT id FROM models WHERE thumbnail LIKE 'data:%'").pluck().all();
+  const read = db.prepare('SELECT thumbnail FROM models WHERE id = ?').pluck();
+  const put = db.prepare('INSERT OR REPLACE INTO kept_pictures (model_id, pictures) VALUES (?, ?)');
+  db.transaction(() => {
+    for (const id of ids) {
+      const all = read.get(id).split('::').filter(Boolean);
+      const marked = all.map((picture) => (isDrawn(picture, all.length === 1) ? DRAWN : picture));
+      if (marked.some((picture) => picture !== DRAWN)) put.run(id, marked.filter((picture, i) => picture !== DRAWN || marked.indexOf(DRAWN) === i).join('::'));
+    }
+  })();
+  anyKept = true;
+}
+
+/** What was put aside for this file, taken out. */
+function takeKept(db, filePath) {
+  if (!anyKept) return null;
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'kept_pictures'").get() || !db.prepare('SELECT 1 FROM kept_pictures LIMIT 1').get()) {
+    anyKept = false;
+    return null;
+  }
+  const row = db.prepare('SELECT model_id, pictures FROM kept_pictures WHERE model_id = (SELECT id FROM models WHERE filePath = ?)').get(filePath);
+  if (row) db.prepare('DELETE FROM kept_pictures WHERE model_id = ?').run(row.model_id);
+  return row;
+}
+
+/** The pictures to store for a model that has just got a new one. */
+function withKept(db, filePath, value) {
+  const row = takeKept(db, filePath);
+  if (!row) return value;
+  const all = row.pictures.split('::');
+  const free = new Set(all);
+  const fresh = String(value || '').split('::').filter((picture) => {
+    if (!picture.startsWith('data:image') || isPlate(picture)) return false;
+    const twin = [...free].find((one) => one !== DRAWN && alike(one, picture));
+    return !free.delete(twin);
+  });
+  return join(all, fresh, filePath);
+}
+
+/** The new pictures go where the drawn one stood. */
+function join(all, fresh, filePath) {
+  const kept = all.filter((picture) => picture !== DRAWN);
+  const place = all.indexOf(DRAWN);
+  // It had none: a first drawn one goes last. In a 3MF new ones go first, the others may be
+  // out of the project as it was before.
+  const none = fresh.length && isDrawn(fresh[0], true) && !/\.3mf$/i.test(filePath) ? kept.length : 0;
+  kept.splice(place >= 0 ? place : none, 0, ...fresh);
+  return kept.join('::');
+}
+
+/**
+ * One model is drawn by its card, by the job and once more by its check, in any order. A drawn
+ * picture takes the place of a drawn one and never of the others.
+ */
+function besideAdded(stored, value, filePath) {
+  if (!stored || typeof value !== 'string' || value.includes('::') || !isDrawn(value, true)) return value;
+  const all = stored.split('::').filter(Boolean);
+  const marked = all.map((picture) => (isDrawn(picture, all.length === 1) ? DRAWN : picture));
+  if (marked.every((picture) => picture === DRAWN)) return value;
+  if (!value.startsWith('data:image') || isPlate(value)) return stored; // it could not be drawn
+  return join(marked.filter((picture, i) => picture !== DRAWN || marked.indexOf(DRAWN) === i), [value], filePath);
+}
+
+/* ---------- Icons of the slicers ---------- */
+const icons = new Map(); // path -> PNG
+
+/** macOS answers with a blank or, in dark mode, a black and white icon. The program has its own in color. */
+async function ownIcon(bundle) {
+  const plist = await fs.promises.readFile(path.join(bundle, 'Contents/Info.plist'), 'latin1');
+  const [, name] = plist.match(/<key>CFBundleIconFile<\/key>\s*<string>([^<]+)</) || [null, 'Icon'];
+  const file = await fs.promises.readFile(path.join(bundle, 'Contents/Resources', `${name.replace(/\.icns$/i, '')}.icns`));
+  const parts = new Map();
+  for (let at = 8; at + 8 < file.length; at += Math.max(8, file.readUInt32BE(at + 4))) {
+    parts.set(file.toString('latin1', at, at + 4), file.subarray(at + 8, at + file.readUInt32BE(at + 4)));
+  }
+  // 64, 128, 256 and 32 pixels; old files have JPEG 2000 under the same names.
+  return ['ic12', 'ic07', 'ic08', 'ic13', 'ic11'].map((type) => parts.get(type)).find((part) => part && part.toString('latin1', 1, 4) === 'PNG');
+}
+
+async function iconOf(electron, program) {
+  // On Linux every program has the same gray gear for the system; the buttons have a better one.
+  if (typeof program !== 'string' || process.platform === 'linux') return null;
+  if (!icons.has(program)) {
+    const [bundle] = program.match(/^.*?\.app(?=\/|$)/i) || [program];
+    if (!fs.existsSync(bundle)) return null;
+    let png = process.platform === 'darwin' && await ownIcon(bundle).catch(() => null);
+    if (!png) {
+      const icon = process.platform === 'darwin'
+        ? await electron.nativeImage.createThumbnailFromPath(bundle, { width: 64, height: 64 })
+        : await electron.app.getFileIcon(bundle, { size: 'normal' });
+      if (icon.isEmpty()) return null;
+      png = icon.toPNG();
+    }
+    icons.set(program, png);
+  }
+  return `data:image/png;base64,${icons.get(program).toString('base64')}`;
+}
+
+/** For the right-click menu, which cannot wait: known once the buttons have asked for it. */
+function menuIcon(program) {
+  if (!icons.has(program)) return undefined;
+  const { nativeImage } = require('electron');
+  const small = nativeImage.createFromBuffer(icons.get(program)).resize({ width: 32, height: 32, quality: 'best' });
+  return nativeImage.createFromBuffer(small.toPNG(), { scaleFactor: 2 });
+}
+
 function installMain(electron) {
   const { ipcMain } = electron || {};
   if (!ipcMain) return;
+  ipcMain.handle('printsilo-slicer-icon', (_event, program) => iconOf(electron, program).catch(() => null));
   // Later than the start: it loads the client of the AI services.
   electron.app.whenReady().then(() => setTimeout(() => sendPngToAi(electron), 3000));
   let fflate = null;
@@ -109,4 +269,4 @@ function installMain(electron) {
   });
 }
 
-module.exports = { installMain, namesColors };
+module.exports = { installMain, namesColors, keepAdded, withKept, besideAdded, menuIcon };
