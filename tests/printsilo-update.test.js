@@ -209,4 +209,7 @@ test('release files: a changed installer is noticed and can be put right', () =>
   assert.match(checkFolder(folder)[0], /another checksum/);
   assert.deepStrictEqual(checkFolder(folder, { fix: true }), []);
   assert.deepStrictEqual(checkFolder(folder), []);
+  const list = path.join(folder, 'latest.yml');
+  fs.writeFileSync(list, fs.readFileSync(list, 'utf8').replace(/ +size: \d+\n/, '')); // as electron-builder writes it on Windows
+  assert.deepStrictEqual(checkFolder(folder), []);
 });

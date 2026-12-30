@@ -34,7 +34,8 @@ function checkFolder(folder, { fix = false } = {}) {
       if (!file.url.includes(info.version)) problems.push(`${name}: ${file.url} is not version ${info.version}`);
       const real = { sha512: sha512(full), size: fs.statSync(full).size };
       if (fix) Object.assign(file, real);
-      else if (real.sha512 !== file.sha512 || real.size !== file.size) problems.push(`${name}: ${file.url} has another checksum`);
+      // The Windows list has no size.
+      else if (real.sha512 !== file.sha512 || (file.size != null && real.size !== file.size)) problems.push(`${name}: ${file.url} has another checksum`);
       if (file.url === info.path) {
         if (fix) info.sha512 = file.sha512;
         else if (info.sha512 !== file.sha512) problems.push(`${name}: the two checksums of ${file.url} differ`);
