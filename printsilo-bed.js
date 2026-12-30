@@ -445,6 +445,14 @@
     return origins.findIndex(([ox, oy]) => cx >= ox - 1 && cx <= ox + bed.width + 1 && cy >= oy - 1 && cy <= oy + bed.depth + 1);
   }
 
+  /** The plate a part stands by when it stands on none. */
+  function nearestPlate(box, bed, origins) {
+    const cx = (box.min.x + box.max.x) / 2;
+    const cy = (box.min.y + box.max.y) / 2;
+    const far = origins.map(([ox, oy]) => Math.hypot(cx - (ox + bed.width / 2), cy - (oy + bed.depth / 2)));
+    return far.indexOf(Math.min(...far));
+  }
+
   function undoShifts() {
     state.shifted.forEach(({ mesh, x, y }) => {
       mesh.position.x = x;
@@ -509,19 +517,53 @@
     hideStudio();
   }
 
+  /** Corners of everything on show, in world coordinates. */
+  function cornersOf(...objects) {
+    const points = [];
+    objects.filter(Boolean).forEach((object) => {
+      object.updateMatrixWorld(true);
+      object.traverse((child) => {
+        if (!child.isMesh || !child.geometry) return;
+        if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
+        const { min, max } = child.geometry.boundingBox;
+        for (let k = 0; k < 8; k++) {
+          points.push(new THREE.Vector3(k & 1 ? max.x : min.x, k & 2 ? max.y : min.y, k & 4 ? max.z : min.z).applyMatrix4(child.matrixWorld));
+        }
+      });
+    });
+    return points;
+  }
+
+  /** From above and the side, as near as all plates and parts stay in the picture, in its middle. */
   function frameBed() {
     const a = api();
     if (!a || !a.camera || !state.root) return;
-    const box = new THREE.Box3().setFromObject(state.root);
-    const model = a.model;
-    if (model) box.union(new THREE.Box3().setFromObject(model));
-    const center = box.getCenter(new THREE.Vector3());
+    const points = cornersOf(state.root, a.model);
+    const box = new THREE.Box3().setFromPoints(points);
     const size = box.getSize(new THREE.Vector3());
-    const span = Math.max(size.x, size.z, 1);
-    const fov = (a.camera.fov || 45) * Math.PI / 180;
-    const dist = (span / 2) / Math.tan(fov / 2) * 0.86;
-    const target = new THREE.Vector3(center.x, box.min.y + Math.min(size.y, span) * 0.18, center.z);
-    a.camera.position.set(target.x + dist * 0.62, target.y + dist * 0.62, target.z + dist * 0.62);
+    const target = box.getCenter(new THREE.Vector3());
+    const level = box.min.y + Math.min(size.y, Math.max(size.x, size.z, 1)) * 0.18; // the view turns around a point on the bed
+    const back = new THREE.Vector3(1, 1, 1).normalize();
+    const right = new THREE.Vector3(1, 0, -1).normalize();
+    const up = new THREE.Vector3().crossVectors(back, right);
+    const tanY = Math.tan((a.camera.fov || 45) * Math.PI / 360);
+    const tanX = tanY * (a.camera.aspect || 1);
+    let dist = 1;
+    for (let round = 0; round < 6; round++) { // near things look larger, so the middle is found step by step
+      target.addScaledVector(back, (level - target.y) / back.y);
+      const seen = points.map((point) => {
+        const p = point.clone().sub(target);
+        return [p.dot(right), p.dot(up), p.dot(back)];
+      });
+      dist = Math.max(1, ...seen.map(([x, y, z]) => z + Math.max(Math.abs(x) / tanX, Math.abs(y) / tanY) * 1.08));
+      if (round === 5) break;
+      const middle = (k) => {
+        const at = seen.map((p) => p[k] / (dist - p[2]));
+        return (Math.min(...at) + Math.max(...at)) / 2 * dist;
+      };
+      target.addScaledVector(right, middle(0)).addScaledVector(up, middle(1));
+    }
+    a.camera.position.copy(target).addScaledVector(back, dist);
     a.camera.lookAt(target);
     if (a.controls) {
       a.controls.target.copy(target);
@@ -541,23 +583,20 @@
     }
     const origins = plateOrigins(bed);
     const bad = new Set();
+    let aside = 0;
     localMeshBoxes(model).forEach(({ box }) => {
-      const cx = (box.min.x + box.max.x) / 2;
-      const cy = (box.min.y + box.max.y) / 2;
-      let best = 0;
-      let bestD = Infinity;
-      origins.forEach(([ox, oy], k) => {
-        const d = Math.hypot(cx - (ox + bed.width / 2), cy - (oy + bed.depth / 2));
-        if (d < bestD) { bestD = d; best = k; }
-      });
-      const [ox, oy] = origins[best];
+      const on = plateIndexFor(box, bed, origins);
+      if (on < 0) { aside += 1; return; }
+      const [ox, oy] = origins[on];
       const out = box.min.x < ox - tol || box.max.x > ox + bed.width + tol || box.min.y < oy - tol || box.max.y > oy + bed.depth + tol
         || (bed.height && box.max.z > bed.height + tol);
-      if (out) bad.add(best + 1);
+      if (out) bad.add(on + 1);
     });
-    if (!bad.size) return '';
+    const off = aside ? `${aside} ${aside === 1 ? 'part' : 'parts'} beside the ${origins.length > 1 ? 'plates' : 'plate'}` : '';
+    if (!bad.size) return off;
     const list = [...bad].sort((x, y) => x - y).map((n) => String(n).padStart(2, '0'));
-    return bed.plates > 1 ? `does not fit on plate ${list.join(', ')}` : 'does not fit on this bed';
+    const misfit = bed.plates > 1 ? `does not fit on plate ${list.join(', ')}` : 'does not fit on this bed';
+    return [misfit, off].filter(Boolean).join(' · ');
   }
 
   function describe(bed, note) {
@@ -600,14 +639,15 @@
       const origins = plateOrigins(fileBed);
       const boxes = localMeshBoxes(model);
       const plateOf = boxes.map(({ box }) => plateIndexFor(box, fileBed, origins));
-      if (boxes.length && plateOf.every((i) => i >= 0)) {
+      // Parts left beside the plates are common. The file is on its plates as long as something is.
+      if (plateOf.some((i) => i >= 0)) {
         mode = 'saved';
         if (chosen) {
           // Keep each plate's layout, centred on the chosen printer's bed.
           bed = { ...chosen, plates: fileBed.plates };
           const target = plateOrigins(bed);
-          boxes.forEach(({ mesh }, k) => {
-            const i = plateOf[k];
+          boxes.forEach(({ mesh, box }, k) => {
+            const i = plateOf[k] >= 0 ? plateOf[k] : nearestPlate(box, fileBed, origins);
             const dx = (target[i][0] + bed.width / 2) - (origins[i][0] + fileBed.width / 2);
             const dy = (target[i][1] + bed.depth / 2) - (origins[i][1] + fileBed.depth / 2);
             if (!dx && !dy) return;
