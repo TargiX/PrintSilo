@@ -229,9 +229,24 @@ function forget(db) {
   return db.prepare(`DELETE FROM ${TABLE}`).run().changes;
 }
 
+/**
+ * SQLite's own LOWER() knows only A to Z, while paths and search words are lowered here in
+ * full. In a folder such as "Мои модели" or "Übungen" a scan saw no missing files, the folder
+ * filter was empty, and a search for a name with a capital letter found nothing.
+ * The database is opened again after a repair or a restore, so this is part of opening it.
+ */
+function withEveryLetter(Database) {
+  return class extends Database {
+    constructor(...args) {
+      super(...args);
+      this.function('lower', { deterministic: true }, (text) => (text == null ? null : String(text).toLowerCase()));
+    }
+  };
+}
+
 function installMain({ ipcMain }, getDb) {
   ipcMain.handle('printsilo-missing-list', () => list(getDb()));
   ipcMain.handle('printsilo-missing-forget', () => forget(getDb()));
 }
 
-module.exports = { installMain, keep, afterScan, list, forget };
+module.exports = { installMain, withEveryLetter, keep, afterScan, list, forget };

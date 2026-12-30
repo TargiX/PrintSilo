@@ -106,6 +106,13 @@ jobs:
           sudo apt-get install -yq ./dist/*.deb
           grep -H '^Exec' /usr/share/applications/printsilo.desktop
           xvfb-run -a -s '-screen 0 1440x900x24' node tests/installed-app-check.js again /opt/PrintSilo/printsilo
+      - name: Missing and moved files keep their tags, notes and prints
+        run: xvfb-run -a -s '-screen 0 1440x900x24' node tests/missing-files-check.js /opt/PrintSilo/printsilo
+      - name: The same in server mode
+        run: |
+          sudo touch /.dockerenv
+          xvfb-run -a -s '-screen 0 1440x900x24' node tests/missing-files-check.js /opt/PrintSilo/printsilo --server
+          sudo rm /.dockerenv
       - name: AppImage - update from inside the app
         run: xvfb-run -a -s '-screen 0 1440x900x24' node tests/installed-app-check.js update "$APPIMAGE_FILE" next
       - name: deb - update from inside the app

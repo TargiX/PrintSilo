@@ -152,3 +152,12 @@ test('Restore in Recently Removed takes the model off the list', (t) => {
   softDelete.restoreModel(db, id);
   assert.strictEqual(softDelete.listRecentlyRemoved(db).length, 0);
 });
+
+test('LOWER in the database knows more than A to Z', () => {
+  const db = new (missing.withEveryLetter(Database))(':memory:');
+  assert.strictEqual(db.prepare('SELECT LOWER(?)').pluck().get('Мои модели/ÜBUNGEN/Fox.STL'), 'мои модели/übungen/fox.stl');
+  assert.strictEqual(db.prepare('SELECT LOWER(NULL)').pluck().get(), null);
+  assert.strictEqual(db.prepare('SELECT LOWER(12)').pluck().get(), '12');
+  assert.strictEqual(db.transaction(() => db.prepare("SELECT 'Ж' LIKE 'ж' OR LOWER('Ж') LIKE 'ж'").pluck().get())(), 1);
+  db.close();
+});

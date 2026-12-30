@@ -47,7 +47,7 @@ const fs = require('fs');
 const path = require('path');
 const supportLogs = require('./support-logs').createCapture();
 supportLogs.beginCapture();
-const Database = require('better-sqlite3');
+const Database = printsiloMissing.withEveryLetter(require('better-sqlite3'));
 const crypto = require('crypto');
 const puppeteer = require('puppeteer');
 const { Worker } = require('worker_threads');

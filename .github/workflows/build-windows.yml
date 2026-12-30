@@ -144,6 +144,9 @@ jobs:
       - name: First launch, scan, thumbnail, slicer
         run: node tests/installed-app-check.js app $env:EXE
 
+      - name: Missing and moved files keep their tags, notes and prints
+        run: node tests/missing-files-check.js $env:EXE
+
       - name: Copy a file for ChatGPT
         run: |
           $file = (Resolve-Path tests/test-fixtures/scan-me/cube.stl).Path
