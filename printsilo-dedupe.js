@@ -15,7 +15,8 @@
   let hidden = null;     // the dialog while the search runs in the background
 
   const number = (n) => Number(n || 0).toLocaleString('en-US');
-  const bytes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round((n || 0) / 1e6))} MB`);
+  const bytes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB`
+    : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.max(1, Math.round((n || 0) / 1e3))} KB`);
   const plural = (n, word) => `${number(n)} ${word}${n === 1 ? '' : 's'}`;
   const share = (p) => (p.workTotal ? p.work / p.workTotal : p.total ? p.processed / p.total : 0);
 
@@ -344,7 +345,7 @@
       el.append(preview, files);
       return { groupEl: el, preview, filePath: data.files[0] && data.files[0].filePath };
     }
-    const formatSize = (n) => (Number(n) >= 1e6 ? bytes(Number(n)) : `${Math.max(1, Math.round((Number(n) || 0) / 1e3))} KB`);
+    const formatSize = (n) => bytes(Number(n));
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build); else build();
     return { group, selection, confirmText };
