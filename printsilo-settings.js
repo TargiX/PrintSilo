@@ -293,6 +293,7 @@
     body('settings-dialog').append(...[
       row('ui-theme'), row('path-display-mode'), row('hide-print-status-badge'),
       heading('Model previews'), row('render-color'), row('model-background-color'), row('render-lighting'),
+      row('ps-auto-update') && heading('Updates'), row('ps-auto-update'),
       row('ps-usage-counts') && heading('Privacy'), row('ps-usage-counts'),
       fold('Advanced', [row('path-aliases-json'), row('inbox-folder-name')])
     ].filter(Boolean));

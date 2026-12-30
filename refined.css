@@ -6843,5 +6843,14 @@ body.mobile-ui .file-grid.preview-wall .parent-model-group-preview .parent-model
   width: 100%;
   height: 4px;
   margin: 6px 0 4px;
-  accent-color: var(--ui-accent);
+  appearance: none;
+  border: 0;
+}
+.ps-update-progress::-webkit-progress-bar {
+  background: var(--ui-line);
+  border-radius: 2px;
+}
+.ps-update-progress::-webkit-progress-value {
+  background: var(--ui-accent);
+  border-radius: 2px;
 }

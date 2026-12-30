@@ -16,6 +16,7 @@
 
 const assert = require('assert');
 const { execFileSync, spawn } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
@@ -41,33 +42,46 @@ async function until(what, check, timeout) {
   }
 }
 
-function build(version, { cwd = ROOT, extra = [], sign = true, out = version } = {}) {
-  const dir = path.join(WORK, out);
+/** The real app, built and signed as for a release, but not notarized. Made once. */
+function build(version) {
+  const dir = path.join(WORK, version);
   if (fs.existsSync(path.join(dir, 'latest-mac.yml'))) return Promise.resolve(dir);
-  const args = ['electron-builder', '--mac', 'zip', '--arm64', '--publish', 'never', '-c.npmRebuild=false', '-c.mac.notarize=false',
-    `-c.appId=${ID}`, `-c.productName=${NAME}`, '-c.extraMetadata.name=printsilo-update-check', `-c.extraMetadata.productName=${NAME}`,
-    `-c.extraMetadata.version=${version}`, `-c.directories.output=${dir}`, ...(sign ? [] : ['-c.mac.identity=-']), ...extra];
+  const args = [path.join(ROOT, 'node_modules', 'electron-builder', 'cli.js'), '--mac', 'zip', '--arm64', '--publish', 'never', '-c.npmRebuild=false',
+    '-c.mac.notarize=false', `-c.appId=${ID}`, `-c.productName=${NAME}`, '-c.extraMetadata.name=printsilo-update-check',
+    `-c.extraMetadata.productName=${NAME}`, `-c.extraMetadata.version=${version}`, `-c.directories.output=${dir}`];
   return new Promise((resolve, reject) => {
-    const log = fs.openSync(path.join(WORK, `${out}.log`), 'w');
-    const p = spawn('npx', args, { cwd, env: { ...process.env, CSC_NAME: sign ? IDENTITY : '' }, stdio: ['ignore', log, log] });
-    p.on('exit', (code) => (code ? reject(new Error(`Building ${out} failed, see ${out}.log`)) : resolve(dir)));
+    const log = fs.openSync(path.join(WORK, `${version}.log`), 'w');
+    const p = spawn(process.execPath, args, { cwd: ROOT, env: { ...process.env, CSC_NAME: IDENTITY }, stdio: ['ignore', log, log] });
+    p.on('exit', (code) => (code ? reject(new Error(`Building ${version} failed, see ${version}.log`)) : resolve(dir)));
   });
 }
 
-/** An app with the same name and ID that writes a file and quits. */
-function standInProject() {
-  const dir = path.join(WORK, 'stand-in');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'main.js'), `const { app } = require('electron');
+/** The app of `from` with other contents: it writes a file and quits. */
+function standIn(version, from, sign) {
+  const dir = path.join(WORK, version);
+  if (fs.existsSync(path.join(dir, 'latest-mac.yml'))) return dir;
+  fs.rmSync(dir, { recursive: true, force: true });
+  const app = path.join(dir, 'mac-arm64', `${NAME}.app`);
+  fs.mkdirSync(path.dirname(app), { recursive: true });
+  execFileSync('ditto', [path.join(from, 'mac-arm64', `${NAME}.app`), app]);
+  const resources = path.join(app, 'Contents', 'Resources');
+  for (const name of ['app.asar', 'app.asar.unpacked']) fs.rmSync(path.join(resources, name), { recursive: true, force: true });
+  fs.mkdirSync(path.join(resources, 'app'));
+  fs.writeFileSync(path.join(resources, 'app', 'package.json'), JSON.stringify({ name: 'stand-in', version, main: 'main.js' }));
+  fs.writeFileSync(path.join(resources, 'app', 'main.js'), `const { app } = require('electron');
 app.setPath('userData', ${JSON.stringify(path.join(LIVE, 'stand-in-data'))});
 app.whenReady().then(() => { require('fs').writeFileSync(${JSON.stringify(MARK)}, app.getVersion()); app.quit(); });\n`);
-  const electronVersion = require('electron/package.json').version;
-  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
-    name: 'stand-in', version: '1.0.0', main: 'main.js', author: 'PrintSilo', description: 'stand-in',
-    build: { electronVersion, publish: { provider: 'github', owner: 'TargiX', repo: 'PrintSilo' }, mac: { hardenedRuntime: true, entitlements: path.join(ROOT, 'build/entitlements.mac.plist'), entitlementsInherit: path.join(ROOT, 'build/entitlements.mac.plist') } }
-  }, null, 2));
+  for (const key of ['CFBundleShortVersionString', 'CFBundleVersion']) execFileSync('plutil', ['-replace', key, '-string', version, path.join(app, 'Contents', 'Info.plist')]);
+  sign(app);
+  const zip = `${NAME}-${version}-arm64-mac.zip`;
+  execFileSync('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', app, path.join(dir, zip)]);
+  const url = zip.replace(/ /g, '-');
+  const sha512 = crypto.createHash('sha512').update(fs.readFileSync(path.join(dir, zip))).digest('base64');
+  fs.writeFileSync(path.join(dir, 'latest-mac.yml'), yaml.dump({ version, files: [{ url, sha512, size: fs.statSync(path.join(dir, zip)).size }], path: url, sha512 }));
   return dir;
 }
+const signed = (app) => execFileSync('codesign', ['--force', '--options', 'runtime', '--timestamp=none', '--entitlements', path.join(ROOT, 'build', 'entitlements.mac.plist'), '-s', `Developer ID Application: ${IDENTITY}`, app], { stdio: 'pipe' });
+const foreign = (app) => execFileSync('codesign', ['--force', '--deep', '-s', '-', app], { stdio: 'pipe' });
 
 function serve(dir) {
   const { version } = yaml.load(fs.readFileSync(path.join(dir, 'latest-mac.yml'), 'utf8'));
@@ -154,13 +168,10 @@ async function onForeign(old, next) {
 (async () => {
   assert.strictEqual(process.platform, 'darwin');
   fs.mkdirSync(WORK, { recursive: true });
-  const project = standInProject();
-  const [old, next, standIn, foreign] = await Promise.all([
-    build('98.0.0'), build('99.0.0'), build('100.0.0', { cwd: project }), build('101.0.0', { cwd: project, sign: false })
-  ]);
+  const [old, next] = await Promise.all([build('98.0.0'), build('99.0.0')]);
   // One after another: macOS has one updater job for a bundle ID.
   let failed = 0;
-  for (const [check, files] of [[onClose, next], [onRestart, standIn], [onForeign, foreign]]) {
+  for (const [check, files] of [[onClose, next], [onRestart, standIn('100.0.0', old, signed)], [onForeign, standIn('101.0.0', old, foreign)]]) {
     await check(old, files).catch((error) => { failed++; console.error('FAIL', check.name, error); });
   }
   if (!failed) fs.rmSync(LIVE, { recursive: true, force: true });

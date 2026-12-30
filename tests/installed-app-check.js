@@ -220,6 +220,7 @@ async function update() {
   const before = await count(page);
   const old = await page.evaluate(() => window.electron.getAppVersion());
   assert.notStrictEqual(old, version);
+  assert.strictEqual(await page.locator('#ps-auto-update').isChecked(), true, 'the switch in Settings is there and on');
   const button = page.locator('.ps-update-go');
   await until('the new version is ready', async () => (await button.isVisible()) && (await button.textContent()) === 'Restart', 240000);
   await page.screenshot({ path: path.join(SHOTS, 'update-ready.png') });

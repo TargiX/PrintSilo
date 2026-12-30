@@ -33,12 +33,17 @@
   };
   let line = null;
 
+  // Above the tool tabs, wherever printsilo-ui.js has moved them.
+  function place() {
+    const tools = document.querySelector('.sidebar .sidebar-tools');
+    if (tools && bar.nextElementSibling !== tools) tools.before(bar);
+  }
+
   function draw(state) {
     line = state.status === 'downloading' && !state.asked ? null : LINES[state.status] || null;
     bar.hidden = !line;
     if (!line) return;
-    const tools = document.querySelector('.sidebar .sidebar-tools');
-    if (tools && bar.nextElementSibling !== tools) tools.before(bar);
+    place();
     title.textContent = line.title(state.version, state.percent);
     button.hidden = !line.button;
     button.disabled = false;
@@ -78,11 +83,19 @@
       </div>`;
     group.before(own);
     const box = own.querySelector('input');
-    const load = () => invoke('printsilo-update-state').then((state) => { box.checked = state.auto; own.hidden = !state.can; });
-    load().catch(() => own.remove()); // server mode and development runs do not update
+    // Together with the heading that printsilo-settings.js puts above it.
+    const show = (yes) => [own, own.previousElementSibling].forEach((el) => { if (el === own || el?.tagName === 'H4') el.hidden = !yes; });
+    const load = () => invoke('printsilo-update-state').then((state) => { box.checked = state.auto; show(state.can); });
+    load().catch(() => show(false)); // server mode and development runs do not update
     document.getElementById('save-settings')?.addEventListener('click', () => invoke('printsilo-update-auto', box.checked).catch(() => {}));
     document.getElementById('settings-dialog').addEventListener('close', () => load().catch(() => {})); // Cancel puts the switch back
   }
-  setting();
-  invoke('printsilo-update-state').then(draw).catch(() => {});
+  // After printsilo-ui.js, which arranges the sidebar and makes the switch this one follows.
+  function init() {
+    setting();
+    place();
+    invoke('printsilo-update-state').then(draw).catch(() => {});
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
 })();
