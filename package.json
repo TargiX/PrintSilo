@@ -1,7 +1,7 @@
 {
   "name": "printsilo",
   "productName": "PrintSilo",
-  "version": "3.1.1",
+  "version": "3.1.2-beta.1",
   "description": "PrintSilo: a 3D print model library (fork of Printventory)",
   "homepage": "https://printsilo.app",
   "main": "main.js",

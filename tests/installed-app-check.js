@@ -68,6 +68,32 @@ async function launch({ scan, env = {}, args = [] }) {
   await closeOnboarding(page);
   return { app, page };
 }
+
+/** Opens the app's windows one by one and takes a picture of each. */
+async function openWindows(page) {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const button = (name) => () => page.locator('.sidebar button', { hasText: new RegExp(`^\\s*${name}\\s*$`) }).first().click();
+  const event = (name) => () => page.evaluate((n) => { window._electronRealEventHandlers[n](); }, name);
+  const windows = {
+    queue: button('Queue'), dupes: button('Dupes'), collections: button('Collections'), tags: button('Tags'),
+    filament: button('Filament'), printers: button('Printers'), settings: () => page.locator('.sidebar button[title^="Settings"]').first().click(),
+    statistics: event('open-stats')
+  };
+  for (const [name, open] of Object.entries(windows)) {
+    await open();
+    await page.locator('dialog[open]').first().waitFor({ timeout: 15000 });
+    await wait(1500);
+    await page.screenshot({ path: path.join(SHOTS, `window-${name}.png`) });
+    await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+    await wait(300);
+    console.log('ok window', name);
+  }
+  await page.locator('.file-item').first().click();
+  await wait(4000);
+  await page.screenshot({ path: path.join(SHOTS, 'window-model.png') });
+  assert.deepStrictEqual(errors, [], 'no errors on the page');
+}
 const count = (page) => page.evaluate(() => window.electron.getTotalModelCount());
 
 async function oldLibrary() {
@@ -123,6 +149,7 @@ async function appCheck() {
     console.log('ok the file is on the clipboard');
   }
 
+  await openWindows(page);
   await app.close();
   if (WINDOWS) { // windows-installer-check.ps1 cleared the box
     const usage = JSON.parse(fs.readFileSync(path.join(process.env.APPDATA, 'PrintSilo', 'printsilo-analytics.json'), 'utf8'));
