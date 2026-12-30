@@ -21,7 +21,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { zipSync } = require('fflate');
 const { _electron: electron } = require('playwright');
-const { acceptTerms } = require('./test-utils');
+const { acceptTerms, startApart } = require('./test-utils');
 
 const yaml = require('js-yaml');
 
@@ -210,7 +210,13 @@ function running() {
 async function update() {
   const { version } = yaml.load(fs.readFileSync(path.join(nextDir, WINDOWS ? 'latest.yml' : 'latest-linux.yml'), 'utf8'));
   const { server, asked, url } = await releaseServer(version);
-  const { app, page } = await launch({ scan: WORK, env: { PRINTSILO_UPDATE_SERVER: url } });
+  const { page, closed } = await startApart(exe, {
+    args: ['--enable-unsafe-swiftshader'],
+    env: { PRINTSILO_NO_ANALYTICS: '1', PRINTVENTORY_TEST_SCAN_PATH: WORK, PRINTSILO_UPDATE_SERVER: url },
+    log: path.join(SHOTS, 'update.log')
+  });
+  await acceptTerms(page);
+  await closeOnboarding(page);
   const before = await count(page);
   const old = await page.evaluate(() => window.electron.getAppVersion());
   assert.notStrictEqual(old, version);
@@ -220,7 +226,6 @@ async function update() {
   console.log('asked the server for:', asked.length, asked.slice(0, 6));
 
   const pids = running();
-  const closed = new Promise((resolve) => app.once('close', resolve));
   await button.click({ noWaitAfter: true });
   await Promise.race([closed, wait(120000).then(() => { throw new Error('The old version did not close'); })]);
   await until('PrintSilo opened again by itself', () => running().some((pid) => !pids.includes(pid)), 180000);

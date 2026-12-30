@@ -461,8 +461,45 @@ const ZIP_CONTEXT_MENU_EXTRA = [
   'Extract Zip Archive'
 ];
 
+/**
+ * Starts the program as a user does and only looks at its window. Playwright's own launch
+ * attaches a debugger, and an app that quits to be updated then waits for it forever.
+ */
+async function startApart(program, { args = [], env = {}, log }) {
+  const { spawn } = require('child_process');
+  const { chromium } = require('playwright');
+  const port = await new Promise((resolve) => {
+    const probe = require('net').createServer().listen(0, '127.0.0.1', () => {
+      const free = probe.address().port;
+      probe.close(() => resolve(free));
+    });
+  });
+  const fullEnv = { ...process.env, ...env };
+  delete fullEnv.ELECTRON_RUN_AS_NODE;
+  const out = fs.openSync(log, 'a');
+  const child = spawn(program, [...args, `--remote-debugging-port=${port}`], { env: fullEnv, stdio: ['ignore', out, out] });
+  const closed = new Promise((resolve) => child.once('exit', resolve));
+  const end = Date.now() + 60000;
+  for (;;) {
+    try {
+      const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+      const page = browser.contexts().flatMap((context) => context.pages()).find((p) => p.url().startsWith('http'));
+      if (page) {
+        await page.waitForLoadState('domcontentloaded');
+        return { page, closed, pid: child.pid };
+      }
+      await browser.close();
+    } catch (error) {
+      if (Date.now() > end) throw error;
+    }
+    if (Date.now() > end) throw new Error('The window did not open');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
 module.exports = {
   APP_ROOT,
+  startApart,
   TEST_FILES_PATH,
   getSmallFixtureScanPath,
   getTestScanPath,
