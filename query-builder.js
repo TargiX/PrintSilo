@@ -629,8 +629,11 @@
       return;
     }
     if (last.t === "not") {
-      tok.push({ t: "not" });
-      setSearchQueryAwaiting(true);
+      // A second click takes it back, with the AND that came along; an OR stays, waiting.
+      tok.pop();
+      const op = tok[tok.length - 1];
+      if (op && op.t === "op" && op.op === "AND") tok.pop();
+      setSearchQueryAwaiting(!!(op && op.op === "OR"));
     }
   }
 

@@ -214,6 +214,11 @@ body.mobile-ui .mobile-chip {
   font-weight: 600;
 }
 
+body.mobile-ui .mobile-chip.is-excluded {
+  border-color: color-mix(in srgb, var(--ui-exclude) 45%, transparent);
+  background: color-mix(in srgb, var(--ui-exclude) 16%, transparent);
+}
+
 body.mobile-ui .mobile-chip-clear {
   background: transparent;
   color: var(--primary-accent, #00d4ff);

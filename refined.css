@@ -10,6 +10,7 @@
   --ui-text-2: #b5b2c0;
   --ui-text-3: #8c899a;
   --ui-accent: #8ab4ff;
+  --ui-exclude: #f87171;
   --ui-radius: 10px;
   --ui-thumb: #26252c;
 
@@ -1434,6 +1435,37 @@ body:not(.mobile-ui) .sidebar .ps-search:has(#current-filter.visible) {
 .ps-search .filter-remove:hover {
   background: color-mix(in srgb, var(--ui-accent) 28%, transparent) !important;
   color: #ffffff !important;
+}
+/* What is left out is red, and says NOT: the colour is never the only sign. */
+.ps-search .filter-pill.inverted {
+  background: color-mix(in srgb, var(--ui-exclude) 15%, var(--ui-surface)) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-exclude) 42%, transparent) !important;
+}
+.ps-search .filter-pill.inverted:hover {
+  background: color-mix(in srgb, var(--ui-exclude) 21%, var(--ui-surface)) !important;
+}
+.ps-search .filter-pill.inverted .filter-remove {
+  color: color-mix(in srgb, var(--ui-exclude) 70%, #ffffff) !important;
+}
+.ps-search .filter-pill.inverted .filter-remove:hover {
+  background: color-mix(in srgb, var(--ui-exclude) 28%, transparent) !important;
+  color: #ffffff !important;
+}
+.ps-search .pill-invert {
+  order: -1;
+  flex: 0 0 auto;
+  margin: 0 2px 0 0;
+  padding: 0;
+  background: none;
+  color: color-mix(in srgb, var(--ui-exclude) 75%, #ffffff);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+}
+.ps-search .pill-invert.is-flip {
+  cursor: pointer;
+}
+.ps-search .pill-invert.is-flip:hover {
+  color: #ffffff;
 }
 .sidebar .ps-search > .input-with-icon {
   flex: 1 1 130px !important;
@@ -3107,6 +3139,14 @@ dialog.modal .dialog-buttons > #filament-manager-close {
 }
 #current-filter .filter-pill.filter-pill-search-op .filter-remove {
   color: var(--ui-text-3) !important;
+}
+/* A NOT that still waits for its filter. */
+#current-filter .filter-pill.filter-pill-search-op.is-not,
+#current-filter .filter-pill.filter-pill-search-op.is-not .filter-remove {
+  color: color-mix(in srgb, var(--ui-exclude) 75%, #ffffff) !important;
+}
+#current-filter .filter-pill.filter-pill-search-op.is-not {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-exclude) 42%, transparent) !important;
 }
 /* Search pills can be edited with a double-click. */
 #current-filter .filter-pill-search-clause[data-filter-type="searchToken"]:not(.filter-pill-query-atom) {

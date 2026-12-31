@@ -91,6 +91,56 @@ test.describe('Printventory features', () => {
     await input.press('Escape');
   });
 
+  // PrintSilo: NOT is part of the pill it applies to, and that pill is red.
+  test('Filtering: NOT joins the filter after it', async () => {
+    const input = window.locator('#search-filter-input');
+    const pills = window.locator('.ps-search .filter-pill:visible');
+    const out = window.locator('.ps-search .filter-pill.inverted');
+    const not = window.locator('#search-add-not-btn');
+    const tokens = () => window.evaluate(() => window.searchBoolTokens.map((t) => t.op || t.value || t.t).join(' '));
+    const pick = async (text, name) => {
+      await input.click();
+      await input.pressSequentially(text);
+      await window.locator('.ps-search-option', { hasText: name }).first().click();
+      await input.press('Escape'); // the list covers NOT
+    };
+    await pick('unpri', 'Unprinted');
+    await expect(pills).toHaveCount(1);
+
+    await not.click();
+    await expect(window.locator('.ps-search .is-not')).toBeVisible(); // waits for its filter
+    await not.click(); // a second click takes it back
+    await expect(window.locator('.ps-search .is-not')).toHaveCount(0);
+    expect(await tokens()).toBe('unprinted');
+
+    await not.click();
+    await pick('favor', 'Favorite');
+    await expect(pills).toHaveCount(2);
+    await expect(out).toHaveCount(1);
+    await expect(out).toContainText(/NOT\s*Favorite/);
+    expect(await tokens()).toBe('unprinted AND not favorited');
+    const [red, blue] = await pills.evaluateAll((all) => all.map((el) => getComputedStyle(el).backgroundColor).reverse());
+    expect(red).not.toBe(blue);
+
+    await out.locator('.pill-invert').click(); // include it instead
+    await expect(out).toHaveCount(0);
+    await expect(pills).toHaveCount(2);
+    expect(await tokens()).toBe('unprinted AND favorited');
+
+    await input.click();
+    await input.press('Backspace');
+    await expect(pills).toHaveCount(1);
+    await input.press('Escape');
+    await not.click();
+    await pick('favor', 'Favorite');
+    await out.locator('.filter-remove').click(); // the filter goes together with its NOT
+    await expect(pills).toHaveCount(1);
+    expect(await tokens()).toBe('unprinted');
+    await window.locator('#clear-all-filters-button').click();
+    await expect(pills).toHaveCount(0);
+    await input.press('Escape');
+  });
+
   // PrintSilo: the folder rail is the one folder navigator on desktop (the sidebar
   // dropdown and its popover tree are hidden).
   test('Folders: folder rail opens from the Folders control', async () => {

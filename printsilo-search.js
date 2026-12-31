@@ -129,9 +129,30 @@
     nothing.hidden = true;
     document.querySelector('.main-content main')?.append(nothing);
 
+    // NOT belongs to the filter after it: one red pill, "NOT Designer: Anna". Its × takes
+    // both away (removeSearchTokenAt does), a click on NOT keeps the filter and drops the NOT.
+    const joinNots = () => {
+      const isNot = (pill) => pill?.matches('.filter-pill-search-op') && window.searchBoolTokens?.[pill.dataset.tokenIndex]?.t === 'not';
+      for (const not of pills().filter(isNot)) {
+        not.classList.add('is-not');
+        const next = not.nextElementSibling;
+        // Two in a row, or a filter inverted by an old saved search, cancel out: left as they are.
+        if (!next?.matches('.filter-pill-search-clause:not(.inverted)') || isNot(not.previousElementSibling)) continue;
+        const word = make('span', 'pill-invert is-flip', 'NOT');
+        word.setAttribute('role', 'button');
+        word.title = 'Click to include it instead';
+        const drop = not.querySelector('.filter-remove');
+        word.addEventListener('click', () => drop.click());
+        next.classList.add('inverted');
+        next.prepend(word);
+        not.remove();
+      }
+    };
+
     const draw = window.updateFilterIndicator;
     window.updateFilterIndicator = (count) => {
       draw(count);
+      joinNots();
       body.querySelector('.filter-count, .no-results')?.remove(); // said by the brand row and by the grid
       const on = SILENT.filter((filter) => filter.value());
       if (on.length) {
@@ -335,7 +356,7 @@
     });
     // The whole box is the field: a press beside the text puts the cursor there.
     box.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('button, .filter-remove')) return;
+      if (e.target.closest('button, .filter-remove, .is-flip')) return;
       const option = e.target.closest('.ps-search-option');
       if (e.target !== input) e.preventDefault(); // the cursor stays in the field
       if (option || e.target.closest('.ps-search-menu')) return;

@@ -238,6 +238,7 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'mobile-chip';
+      btn.classList.toggle('is-excluded', pill.classList.contains('inverted'));
       btn.textContent = pillLabel(pill);
       btn.addEventListener('click', () => {
         const live = document.querySelectorAll('#current-filter-body .filter-pill')[index];
