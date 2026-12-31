@@ -2,19 +2,20 @@
 
 importScripts('vendor/three.min.js');
 importScripts('vendor/STLLoader.js');
-importScripts('vendor/fflate.min.js');
-// Dedicated Web Workers have no DOMParser; THREE.3MFLoader needs it for XML.
-importScripts('vendor/xmldom-worker-bundle.js');
-if (typeof DOMParser === 'undefined') {
-  self.DOMParser = __xmldom.DOMParser;
-}
-importScripts('vendor/worker-xmldom-queryselector-polyfill.js');
-importScripts('vendor/3MFLoader.js');
-importScripts('vendor/OBJLoader.js');
-importScripts('vendor/PLYLoader.js');
-importScripts('threemf-mesh-extract.js');
-importScripts('parse-lys-geometry.js');
 importScripts('stl-sanity.js');
+
+function loadFormat(extension) {
+  if ((extension === '3mf' || extension === 'lys') && !self.fflate) importScripts('vendor/fflate.min.js');
+  if (extension === '3mf' && !THREE.ThreeMFLoader) {
+    // Dedicated workers have no DOMParser. Only the 3MF loader needs XML.
+    importScripts('vendor/xmldom-worker-bundle.js');
+    if (typeof DOMParser === 'undefined') self.DOMParser = __xmldom.DOMParser;
+    importScripts('vendor/worker-xmldom-queryselector-polyfill.js', 'threemf-mesh-extract.js', 'vendor/3MFLoader.js');
+  }
+  if (extension === 'obj' && !THREE.OBJLoader) importScripts('vendor/OBJLoader.js');
+  if (extension === 'ply' && !THREE.PLYLoader) importScripts('vendor/PLYLoader.js');
+  if (extension === 'lys' && !self.parseLysGeometry) importScripts('parse-lys-geometry.js');
+}
 
 function workerErrorMessage(error) {
   if (!error) return 'Unknown worker parse error';
@@ -40,18 +41,11 @@ async function fetchText(url) {
 }
 
 function tightArrayBuffer(data) {
-  if (!data) return null;
-  let view = null;
-  if (data instanceof ArrayBuffer) {
-    view = new Uint8Array(data);
-  } else if (ArrayBuffer.isView(data)) {
-    view = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-  } else {
-    return null;
-  }
-  const out = new ArrayBuffer(view.byteLength);
-  new Uint8Array(out).set(view);
-  return out;
+  if (data instanceof ArrayBuffer) return data;
+  if (!ArrayBuffer.isView(data)) return null;
+  return data.byteLength === data.buffer.byteLength
+    ? data.buffer
+    : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
 }
 
 let parseQueue = Promise.resolve();
@@ -67,6 +61,7 @@ async function handleParseMessage(e) {
   const { fileExtension, url, id, arrayBuffer: modelBuffer } = e.data;
 
   try {
+    loadFormat(fileExtension);
     if (fileExtension === 'stl') {
       const loader = new THREE.STLLoader();
 
@@ -91,7 +86,8 @@ async function handleParseMessage(e) {
       } else {
         object = parseStl(buffer);
       }
-      processObject(object, id);
+      if (e.data.preview) postStlPreview(object, id);
+      else processObject(object, id);
     } else if (fileExtension === '3mf') {
       THREE.ThreeMFLoader.fflate = fflate;
       const buffer = tightArrayBuffer(modelBuffer) || await fetchArrayBuffer(url);
@@ -194,7 +190,7 @@ function parse3mfWithThreeLoader(buffer) {
 function parse3mfDocument(buffer) {
   let zip = null;
   try {
-    zip = fflate.unzipSync(new Uint8Array(buffer));
+    zip = fflate.unzipSync(new Uint8Array(buffer), { filter: entry => /\.model$/i.test(entry.name) });
   } catch (e) {
     zip = null;
   }
@@ -346,6 +342,25 @@ function ensureRenderableNormals(geometry) {
   }
 }
 
+// Preview keeps the source coordinate system, ASCII solid groups and vertex
+// colors. Thumbnail generation below deliberately centers its geometry.
+function postStlPreview(geometry, id) {
+  if (!geometry?.attributes.position?.count) throw new Error('Failed to parse STL geometry');
+  prepareStlPreviewGeometry(geometry, THREE);
+  const attributes = {};
+  const buffers = new Set();
+  for (const [name, attr] of Object.entries(geometry.attributes)) {
+    attributes[name] = { array: attr.array, itemSize: attr.itemSize, normalized: attr.normalized };
+    buffers.add(attr.array.buffer);
+  }
+  self.postMessage({
+    id, success: true, attributes, groups: geometry.groups,
+    hasColors: geometry.hasColors, alpha: geometry.alpha,
+    min: geometry.boundingBox.min.toArray(), max: geometry.boundingBox.max.toArray(),
+    center: geometry.boundingSphere.center.toArray(), radius: geometry.boundingSphere.radius
+  }, [...buffers]);
+}
+
 function processObject(object, id) {
   const geometries = [];
   const transferables = [];
@@ -374,7 +389,7 @@ function processObject(object, id) {
     return;
   }
 
-  self.postMessage({ id, success: true, geometries }, transferables);
+  self.postMessage({ id, success: true, geometries }, [...new Set(transferables)]);
 }
 
 function extractGeometry(geometry, matrix, transferables, color) {

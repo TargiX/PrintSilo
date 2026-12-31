@@ -49,9 +49,13 @@ const supportLogs = require('./support-logs').createCapture();
 supportLogs.beginCapture();
 const Database = printsiloMissing.withEveryLetter(require('better-sqlite3'));
 const crypto = require('crypto');
-const puppeteer = require('puppeteer');
-const { Worker } = require('worker_threads');
+const {
+  readCatalog, checkIntegrity, finishCatalogReads, ensureCatalogIndexes, orderedPageIds,
+  ensurePageIndex, thumbnailFlags, pageSource
+} = require('./catalog-read');
+const { Worker, isMarkedAsUntransferable } = require('worker_threads');
 const { deriveBundleFromFilePath } = require('./bundle-keys');
+const { prepareScanUpdate, collectMissing } = require('./scan-ingest');
 const spoolman = require('./spoolman');
 const printEvents = require('./print-events');
 const printerManager = require('./printer-manager');
@@ -130,8 +134,7 @@ if (process.platform === 'linux' && (process.env.APPIMAGE || process.env.APPDIR)
 
 // 3MF preview worker/caching
 const preview3mfWorkers = new Map();
-const preview3mfCache = new Map();
-const PREVIEW_3MF_CACHE_LIMIT = 1;
+let lastPreview3mf = null;
 const PREVIEW_3MF_MAX_FILE_SIZE_MB = Math.max(
   10,
   Number.parseInt(process.env.PRINTVENTORY_PREVIEW_3MF_MAX_FILE_SIZE_MB || '200', 10) || 200
@@ -146,7 +149,7 @@ const PREVIEW_3MF_MAX_DISK_CACHE_MB = Math.max(
 );
 
 function getPreview3mfCacheDir() {
-  return path.join(app.getPath('userData'), '3mf-preview-cache');
+  return path.join(app.getPath('userData'), '3mf-preview-cache', 'v10');
 }
 
 function createPreview3mfWorker(workerPath) {
@@ -158,13 +161,12 @@ function createPreview3mfWorker(workerPath) {
   });
 }
 
-function terminatePreview3mfWorker(entry) {
-  if (!entry?.worker) return;
-  try {
-    entry.worker.terminate();
-  } catch (error) {
-    console.error('Error terminating 3MF preview worker:', error);
-  }
+function cancelPreview3mf(requestId) {
+  const request = preview3mfWorkers.get(requestId);
+  if (!request) return;
+  preview3mfWorkers.delete(requestId);
+  request.cancelled = true;
+  request.reject?.(new Error('Preview cancelled'));
 }
 
 function formatPreview3mfError(error) {
@@ -175,88 +177,8 @@ function formatPreview3mfError(error) {
   return msg;
 }
 
-function cancelAllPreview3mfWorkers(exceptRequestId = null) {
-  for (const [id, entry] of preview3mfWorkers.entries()) {
-    if (exceptRequestId && id === exceptRequestId) continue;
-    terminatePreview3mfWorker(entry.entry);
-    entry.reject?.(new Error('Preview cancelled'));
-    if (entry.cleanup) {
-      Promise.resolve(entry.cleanup()).catch(() => {});
-    }
-    preview3mfWorkers.delete(id);
-  }
-}
-
-function trimPreview3mfMemoryCache() {
-  while (preview3mfCache.size > PREVIEW_3MF_CACHE_LIMIT) {
-    const oldestKey = preview3mfCache.keys().next().value;
-    preview3mfCache.delete(oldestKey);
-  }
-}
-
-function serializePreview3mfForDisk(json) {
-  return JSON.stringify(json, (_key, value) => {
-    if (value instanceof Float32Array) {
-      // 0.1 micron is plenty for a preview and keeps big plates under the cache limit
-      // (Float32 values otherwise print as 17-digit doubles).
-      const out = new Array(value.length);
-      for (let i = 0; i < value.length; i++) out[i] = Math.round(value[i] * 1e4) / 1e4;
-      return out;
-    }
-    if (ArrayBuffer.isView(value)) {
-      return Array.from(value);
-    }
-    return value;
-  });
-}
-
-// Desktop IPC carries typed arrays as-is (structured clone), which is far cheaper than
-// plain arrays; only server mode's WebSocket JSON needs them converted.
-function preview3mfForTransport(json) {
-  if (isServerMode) return normalizePreview3mfTypedArrays(json);
-  if (!json || !Array.isArray(json.geometries)) return json;
-  const toTyped = (holder, fallback) => {
-    if (!holder || !Array.isArray(holder.array)) return;
-    const Ctor = globalThis[holder.type] || fallback;
-    if (typeof Ctor === 'function' && Ctor.BYTES_PER_ELEMENT) holder.array = new Ctor(holder.array);
-  };
-  for (const geometry of json.geometries) {
-    const data = geometry && geometry.data;
-    if (!data) continue;
-    if (data.attributes) {
-      for (const key of Object.keys(data.attributes)) toTyped(data.attributes[key], Float32Array);
-    }
-    toTyped(data.index, Uint32Array);
-  }
-  return json;
-}
-
-// Typed arrays become { "0": n, "1": n, ... } under JSON.stringify, which
-// THREE.ObjectLoader treats as empty buffers. Convert to plain arrays so
-// server-mode WebSocket transport and disk/memory caches stay consistent.
-function normalizePreview3mfTypedArrays(json) {
-  if (!json || !Array.isArray(json.geometries)) return json;
-  for (const geometry of json.geometries) {
-    const data = geometry && geometry.data;
-    if (!data) continue;
-    if (data.attributes) {
-      for (const key of Object.keys(data.attributes)) {
-        const attr = data.attributes[key];
-        if (attr && attr.array != null && !Array.isArray(attr.array)) {
-          attr.array = ArrayBuffer.isView(attr.array)
-            ? Array.from(attr.array)
-            : Object.values(attr.array);
-        }
-      }
-    }
-    if (data.index && data.index.array != null && !Array.isArray(data.index.array)) {
-      data.index.array = ArrayBuffer.isView(data.index.array)
-        ? Array.from(data.index.array)
-        : Object.values(data.index.array);
-    }
-  }
-  return json;
-}
+const { createPreviewCache, forTransport: preview3mfForTransport } = require('./preview-cache');
+const preview3mfDisk = createPreviewCache(PREVIEW_3MF_MAX_DISK_CACHE_MB * 1024 * 1024);
 
 function jsonStringifyForWs(payload) {
   return JSON.stringify(payload, (_key, value) => {
@@ -3131,12 +3053,8 @@ function loadPrimaryThumbnailsBatch(filePaths) {
 const MODEL_DETAIL_COLUMNS = 'id, filePath, fileName, designer, source, notes, printed, print_status, print_count, last_printed_at, parentModel, hash, size, license, modifiedDate, dateAdded, isNew, rating, favorite, bundleKey, bundleLabel, bundleKind';
 
 /** List queries omit thumbnail blobs; these flags are computed without returning the column. */
-const MODEL_LIST_THUMB_FLAGS =
-  "CASE WHEN thumbnail IS NOT NULL AND thumbnail != '' AND thumbnail != '3d.png' THEN 1 ELSE 0 END AS hasThumbnail, " +
-  "CASE WHEN thumbnail IS NOT NULL AND INSTR(thumbnail, '::') > 0 THEN 1 ELSE 0 END AS hasMultipleThumbnails";
-const MODEL_LIST_THUMB_FLAGS_QUALIFIED =
-  "CASE WHEN models.thumbnail IS NOT NULL AND models.thumbnail != '' AND models.thumbnail != '3d.png' THEN 1 ELSE 0 END AS hasThumbnail, " +
-  "CASE WHEN models.thumbnail IS NOT NULL AND INSTR(models.thumbnail, '::') > 0 THEN 1 ELSE 0 END AS hasMultipleThumbnails";
+const MODEL_LIST_THUMB_FLAGS = thumbnailFlags();
+const MODEL_LIST_THUMB_FLAGS_QUALIFIED = thumbnailFlags('models.');
 const MODEL_LIST_COLUMNS = `${MODEL_DETAIL_COLUMNS}, ${MODEL_LIST_THUMB_FLAGS}`;
 const MODEL_LIST_COLUMNS_QUALIFIED =
   `models.id, models.filePath, models.fileName, models.designer, models.source, models.notes, models.printed, models.print_status, models.print_count, models.last_printed_at, models.parentModel, models.hash, models.size, models.license, models.modifiedDate, models.dateAdded, models.isNew, models.rating, models.favorite, models.bundleKey, models.bundleLabel, models.bundleKind, ${MODEL_LIST_THUMB_FLAGS_QUALIFIED}`;
@@ -3546,13 +3464,6 @@ if (!gotTheLock) {
         // Schedule background hash generation for any existing models with missing hashes
         scheduleBackgroundHashGeneration('startup');
         scheduleBackgroundThumbnailCompression('startup');
-        setTimeout(() => {
-          try {
-            verifyDatabaseIntegrity();
-          } catch (e) {
-            console.error('Deferred database integrity check failed:', e);
-          }
-        }, 3000);
         // Don't quit when all windows are closed in server mode
         app.on('window-all-closed', () => {
           // Keep the app running in server mode
@@ -3598,17 +3509,10 @@ if (!gotTheLock) {
           });
         });
 
-        // PRAGMA integrity_check + orphan cleanup can be slow on huge DBs — defer past cold start
-        setTimeout(() => {
-          try {
-            verifyDatabaseIntegrity();
-          } catch (e) {
-            console.error('Deferred database integrity check failed:', e);
-          }
-        }, 3000);
         scheduleBackgroundThumbnailCompression('startup');
       }
 
+      setTimeout(verifyDatabaseIntegrity, 3000);
       armScheduledBackups();
       
       startExtensionInboxWatcher();
@@ -3800,13 +3704,18 @@ function initializeDatabase() {
     geometryFingerprint.ensureSchema(db);
     dedupIgnores.ensureSchema(db);
     softDelete.ensureSchema(db);
+    // Both dateAdded and deleted_at can be absent until their migrations above.
+    try {
+      ensureCatalogIndexes(db);
+      ensurePageIndex(db);
+    } catch (error) {
+      console.warn('Optional catalog indexes unavailable, using regular queries:', error.message);
+    }
     gcodeIndex.ensureSchema(db);
     filamentCost.ensureSchema(db);
     
     // Initialize default settings
     initializeDefaultSettings();
-
-    // Integrity / orphan cleanup: deferred in app.whenReady so startup is not blocked (see setTimeout there)
 
     return true;
   } catch (err) {
@@ -5072,123 +4981,13 @@ function applyPathMetadataFromSegments(scanRootPath, filePaths) {
   }
 }
 
-// Helper function to check if a zip entry exists
-async function checkZipEntryExists(zipPath, entryPath) {
+// Recheck only candidates that were still absent at the end of the walk.
+// afterScan can already have moved their original ids to new paths.
+async function removeNonExistentFiles(scanDirectoryPath, window, excludeDirectories, candidates) {
   try {
-    if (!fs.existsSync(zipPath)) {
-      return false;
-    }
-    return await withZipFileLock(zipPath, async () => {
-      const StreamZip = require('node-stream-zip');
-      const zip = new StreamZip.async({ file: zipPath });
-      try {
-        const entries = await zip.entries();
-        return findZipEntry(entries, entryPath) != null;
-      } finally {
-        await zip.close();
-      }
+    const filesToDelete = await collectMissing(db, scanDirectoryPath, {
+      candidates, excludeDirectories, excludeNames: getScanExcludeNames()
     });
-  } catch (error) {
-    console.error(`Error checking zip entry existence for ${zipPath}::${entryPath}:`, error);
-    return false;
-  }
-}
-
-// Update the removeNonExistentFiles function
-async function removeNonExistentFiles(scanDirectoryPath, window = null, excludeDirectories = null, options = {}) {
-  try {
-    const excluded = compileExcludeDirs(excludeDirectories, scanDirectoryPath);
-    // OPTIMIZATION: Only query models in the scanned directory using SQL instead of loading all models
-    // This dramatically reduces memory usage and improves performance, especially for large databases
-    const prefixParam = directoryScanPrefixSqlParam(scanDirectoryPath);
-
-    // Query only models under this directory: unify '\' and '/' so LIKE sees the same prefix as scanDirectoryPath.
-    const modelsInDirectory = cachedPrepare(`
-      SELECT filePath, id, hash, size FROM models
-      WHERE REPLACE(LOWER(filePath), CHAR(92), '/') LIKE ?
-    `).all(prefixParam);
-    
-    if (modelsInDirectory.length === 0) {
-      return 0; // No models in this directory, nothing to check
-    }
-    
-    const filesToDelete = [];
-    const scanExcludeNames = getScanExcludeNames();
-    
-    // OPTIMIZATION: Batch file existence checks with concurrency limit
-    // This prevents overwhelming the file system, especially in Docker/network share scenarios
-    // Sequential checks were causing massive slowdowns (10-100ms per file in Docker)
-    const MAX_CONCURRENT_CHECKS = 20; // Limit concurrent file system operations
-    const checkPromises = [];
-    
-    for (let i = 0; i < modelsInDirectory.length; i += MAX_CONCURRENT_CHECKS) {
-      const batch = modelsInDirectory.slice(i, i + MAX_CONCURRENT_CHECKS);
-      const batchPromises = batch.map(async (model) => {
-        if (isExcludedPath(model.filePath, excluded)) return;
-        if (isSkippedLibraryPath(model.filePath, scanExcludeNames)) {
-          filesToDelete.push({
-            filePath: model.filePath,
-            id: model.id,
-            reason: 'skipped'
-          });
-          return;
-        }
-        const pathInfo = parseZipPath(model.filePath);
-        let fileExists = false;
-        
-        if (pathInfo.isZipEntry) {
-          // For zip entries, check if the zip file exists and the entry exists within it
-          try {
-            fileExists = await checkZipEntryExists(pathInfo.zipPath, pathInfo.entryPath);
-          } catch (error) {
-            console.error(`Error checking zip entry ${model.filePath}:`, error);
-            fileExists = false;
-          }
-        } else {
-          // For regular files, check if the file exists
-          try {
-            // First try the path as stored
-            try {
-              await fs.promises.access(model.filePath, fs.constants.F_OK);
-              fileExists = true;
-            } catch (accessError) {
-              // If access fails, try normalizing the path (handles forward/backslash issues)
-              const normalizedPath = path.normalize(model.filePath);
-              if (normalizedPath !== model.filePath) {
-                try {
-                  await fs.promises.access(normalizedPath, fs.constants.F_OK);
-                  fileExists = true;
-                } catch (normalizedError) {
-                  fileExists = false;
-                }
-              } else {
-                fileExists = false;
-              }
-            }
-          } catch (error) {
-            console.error(`Error checking file existence for ${model.filePath}:`, error);
-            fileExists = false;
-          }
-        }
-        
-        if (!fileExists) {
-          debugLog(`File marked as non-existent: ${model.filePath}`);
-          filesToDelete.push({
-            filePath: model.filePath,
-            id: model.id,
-            reason: 'missing'
-          });
-        }
-      });
-      
-      // Wait for this batch to complete before starting the next batch
-      await Promise.all(batchPromises);
-    }
-
-    // collectOnly: return candidates (with hash/size) so scan can apply move detection first
-    if (options && options.collectOnly) {
-      return { collected: filesToDelete, count: 0 };
-    }
 
     // PrintSilo: nothing is deleted, so there is nothing to confirm. What is known about these
     // files waits for them and comes back with them.
@@ -5332,14 +5131,7 @@ async function scanDirectoryHandler(event, directoryPath, options = {}) {
       }
     } catch (e) { /* ignore */ }
     
-    // Collect missing/skipped paths first (do not delete yet) so move detection can
-    // UPDATE filePath when the same hash+size reappears at a new location.
     const window = getWindowFromEvent(event);
-    const missingCollect = await removeNonExistentFiles(directoryPath, window, excludeDirectories, { collectOnly: true });
-    const pendingMissing = Array.isArray(missingCollect?.collected) ? missingCollect.collected : [];
-    const moveMissingCandidates = pendingMissing
-      .filter((f) => f.reason === 'missing' && f.hash)
-      .map((f) => ({ filePath: f.filePath, hash: f.hash, size: f.size, id: f.id }));
 
     return new Promise((resolve, reject) => {
       // Use scan-worker.js for scanning (supports zip files)
@@ -5398,19 +5190,12 @@ async function scanDirectoryHandler(event, directoryPath, options = {}) {
       }
       
       const worker = new Worker(workerPath);
+      let walkFinished = false;
+      const notifyScan = (channel, info) => {
+        if (event?.sender && !event.sender.isDestroyed?.()) event.sender.send(channel, info);
+      };
 
-      // Preserve existing hash when scan doesn't provide one (worker sends null to avoid slow scans).
-      // Otherwise every scan would overwrite hashes with '' and trigger full hash regeneration on each start.
-      const updateExisting = db.prepare(`
-        UPDATE models 
-        SET hash = COALESCE(NULLIF(?, ''), hash),
-            size = ?,
-            modifiedDate = ?,
-            bundleKey = ?,
-            bundleLabel = ?,
-            bundleKind = ?
-        WHERE filePath = ?
-      `);
+      const updateExisting = prepareScanUpdate(db);
 
       const insertNew = db.prepare(`
         INSERT INTO models (
@@ -5423,12 +5208,16 @@ async function scanDirectoryHandler(event, directoryPath, options = {}) {
         files: [],
         existingFilePaths: new Set(),
         newFilesCount: 0,
-        newFilePaths: [],
-        movedFromPaths: new Set()
+        newFilePaths: []
       };
       let ingestChain = Promise.resolve();
       const enqueueIngest = (task) => {
         ingestChain = ingestChain.then(task);
+        // A failed batch can reject before the worker's final message.
+        ingestChain.catch(error => {
+          worker.terminate();
+          reject(error);
+        });
         return ingestChain;
       };
 
@@ -5460,76 +5249,33 @@ async function scanDirectoryHandler(event, directoryPath, options = {}) {
             const bundle = deriveBundleFromFilePath(file.filePath);
             const modifiedDate = fileModifiedIso(file);
             if (ingestState.existingFilePaths.has(file.filePath)) {
-              updateExisting.run(
+              updateExisting.run({
+                filePath: file.filePath, hash: file.hash || '', size: file.size, modifiedDate,
+                bundleKey: bundle.bundleKey || null, bundleLabel: bundle.bundleLabel || null,
+                bundleKind: bundle.bundleKind || null
+              });
+            } else {
+              insertNew.run(
+                file.filePath,
+                file.fileName,
                 file.hash || '',
                 file.size,
                 modifiedDate,
+                new Date().toISOString(),
                 bundle.bundleKey || null,
                 bundle.bundleLabel || null,
-                bundle.bundleKind || null,
-                file.filePath
+                bundle.bundleKind || null
               );
-            } else {
-              // Move-aware: same hash+size as a recently-missing path → UPDATE path
-              let moved = false;
-              if (moveMissingCandidates.length && file.hash) {
-                const pairs = moveDetect.matchMoves(moveMissingCandidates, [{
-                  filePath: file.filePath,
-                  fileName: file.fileName,
-                  hash: file.hash,
-                  size: file.size,
-                  modifiedDate
-                }]);
-                if (pairs.length) {
-                  const pair = pairs[0];
-                  const applied = moveDetect.applyMovePath(db, pair.fromPath, pair.toPath, {
-                    fileName: file.fileName,
-                    hash: file.hash,
-                    size: file.size,
-                    modifiedDate
-                  });
-                  if (applied.updated) {
-                    moved = true;
-                    ingestState.movedFromPaths.add(pair.fromPath);
-                    ingestState.existingFilePaths.add(file.filePath);
-                    // Drop matched candidate so it is not paired again / not deleted as missing
-                    const idx = moveMissingCandidates.findIndex((m) => m.filePath === pair.fromPath);
-                    if (idx >= 0) moveMissingCandidates.splice(idx, 1);
-                    updateExisting.run(
-                      file.hash || '',
-                      file.size,
-                      modifiedDate,
-                      bundle.bundleKey || null,
-                      bundle.bundleLabel || null,
-                      bundle.bundleKind || null,
-                      file.filePath
-                    );
-                  }
-                }
-              }
-              if (!moved) {
-                insertNew.run(
-                  file.filePath,
-                  file.fileName,
-                  file.hash || '',
-                  file.size,
-                  modifiedDate,
-                  new Date().toISOString(),
-                  bundle.bundleKey || null,
-                  bundle.bundleLabel || null,
-                  bundle.bundleKind || null
-                );
-                ingestState.newFilesCount++;
-                ingestState.newFilePaths.push(file.filePath);
-                ingestState.existingFilePaths.add(file.filePath);
-              }
+              ingestState.newFilesCount++;
+              ingestState.newFilePaths.push(file.filePath);
+              ingestState.existingFilePaths.add(file.filePath);
             }
             ingestState.files.push(file);
           }
         })();
 
         try {
-          event.sender.send('db-progress', {
+          notifyScan('db-progress', {
             total: ingestState.files.length,
             processed: ingestState.files.length
           });
@@ -5540,23 +5286,32 @@ async function scanDirectoryHandler(event, directoryPath, options = {}) {
       worker.on('message', async (message) => {
         if (message.type === 'progress') {
           // Send progress to renderer
-          event.sender.send('scan-progress', {
+          notifyScan('scan-progress', {
             processed: message.processed
           });
         } else if (message.type === 'batch') {
           ingestFileBatch(message.files);
         } else if (message.type === 'done') {
+          walkFinished = true;
           try {
             if (Array.isArray(message.result?.files) && message.result.files.length > 0) {
               ingestFileBatch(message.result.files);
             }
             await ingestChain;
 
+            // The worker does not hash files. Match moves once, with the full
+            // set of new paths and the existing hash/size/name matching rules.
+            const pendingMissing = message.result.incomplete ? [] : await collectMissing(db, directoryPath, {
+              seen: ingestState.existingFilePaths, excludeDirectories, excludeNames: getScanExcludeNames()
+            });
+
             // PrintSilo: files that came back or moved get their tags, notes and prints again.
             let found = { back: 0, moved: 0 };
             try {
               found = await printsiloMissing.afterScan(db, {
                 fresh: ingestState.newFilePaths,
+                seen: ingestState.existingFilePaths,
+                incomplete: message.result.incomplete,
                 gone: pendingMissing.filter((f) => f.reason === 'missing').map((f) => f.id),
                 hashOf: calculateFileHash
               });
@@ -5576,22 +5331,15 @@ async function scanDirectoryHandler(event, directoryPath, options = {}) {
 
             // Remove remaining missing/skipped library rows (moves already consumed)
             try {
-              const remaining = pendingMissing.filter(
-                (f) => !ingestState.movedFromPaths.has(f.filePath)
-              );
-              // On Linux the folder of a disk that is not mounted is still there, empty. The library stays as it is.
-              const unmounted = process.platform === 'linux' && !files.length && remaining.every((f) => f.reason === 'missing');
+              // An unmounted Linux volume may leave an empty mount directory.
+              const unmounted = process.platform === 'linux' && !files.length && pendingMissing.every(f => f.reason === 'missing');
               let missing = 0;
-              if (remaining.length > 0 && !unmounted) {
-                missing = await removeNonExistentFiles(
-                  directoryPath,
-                  window,
-                  excludeDirectories
-                );
+              if (pendingMissing.length > 0 && !unmounted) {
+                missing = await removeNonExistentFiles(directoryPath, window, excludeDirectories, pendingMissing);
               }
               if (missing > 0 || found.back || found.moved) {
                 try {
-                  event.sender.send('db-cleanup', { missing, back: found.back, moved: found.moved });
+                  notifyScan('db-cleanup', { missing, back: found.back, moved: found.moved });
                 } catch (_) { /* sender may be gone */ }
               }
             } catch (missErr) {
@@ -5625,7 +5373,7 @@ async function scanDirectoryHandler(event, directoryPath, options = {}) {
               if (isServerMode && global.broadcastEvent) {
                 global.broadcastEvent('refresh-grid');
               } else {
-                event.sender.send('refresh-grid');
+                notifyScan('refresh-grid');
               }
             }, 100);
           } catch (error) {
@@ -5646,7 +5394,9 @@ async function scanDirectoryHandler(event, directoryPath, options = {}) {
 
       // Handle worker exit
       worker.on('exit', (code) => {
-        if (code !== 0) {
+        // terminate() exits with code 1 even on success. Reconciliation may
+        // still be awaiting its final stat while the worker is shutting down.
+        if (!walkFinished) {
           reject(new Error(`Worker stopped with exit code ${code}`));
         }
       });
@@ -6602,16 +6352,14 @@ function sqlAndFilterConditions(conditions) {
 
 const getModelsFilteredHandler = async (event, filters) => {
   try {
-    console.log('getModelsFiltered called with filters:', filters);
-    console.log('Designer inverted flag:', filters.designerInverted);
+    debugLog('getModelsFiltered called with filters:', filters);
 
     const { conditions, params } = buildModelFilterConditions(filters);
 
     // Build WHERE clause
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     
-    console.log('WHERE clause built:', whereClause);
-    console.log('Conditions:', conditions);
+    debugLog('WHERE clause built:', whereClause);
     
     // Determine ORDER BY clause based on sortOption
     let orderClause = "";
@@ -6683,7 +6431,7 @@ const getModelsFilteredHandler = async (event, filters) => {
     // places between refreshes.
     if (orderClause) orderClause += ', models.id ASC';
     
-const selectCols = MODEL_LIST_COLUMNS_QUALIFIED;
+    const selectCols = MODEL_LIST_COLUMNS_QUALIFIED;
 
     // Execute query (optional limit/offset for progressive load when clearing filters in Server/Docker)
     // SQLite requires LIMIT when using OFFSET; use a large limit when only offset is set
@@ -6697,18 +6445,27 @@ const selectCols = MODEL_LIST_COLUMNS_QUALIFIED;
     } else if (offset != null) {
       pageClause = ` LIMIT 999999 OFFSET ${Math.floor(offset)}`;
     }
-    if (pageClause) {
+    const indexedOrder = conditions.length === 1 && conditions[0] === '(models.deleted_at IS NULL)' &&
+      (sortOption === 'dateadded-asc' || sortOption === 'date-desc');
+    const ids = filters.progressive && limit && !indexedOrder
+      ? await orderedPageIds(db, {
+          where: whereClause, order: orderClause, params,
+          offset: Math.floor(offset || 0), limit: Math.floor(limit)
+        })
+      : null;
+    if (ids) {
+      // json_each preserves the chosen order without expanding a long IN clause.
+      query = `SELECT ${selectCols} FROM json_each(?) AS page
+        JOIN ${pageSource(db)} ON models.id = page.value ORDER BY page.key`;
+    } else if (pageClause) {
       // Pick the page's ids first, then read columns for those rows only. The thumbnail
       // flags read each row's image text, so computing them before the sort cost ~3x
       // per page on a library with embedded thumbnails.
-      query = `SELECT ${selectCols} FROM (SELECT models.id AS page_id FROM models ${whereClause} ${orderClause}${pageClause}) AS page JOIN models ON models.id = page.page_id ${orderClause}`;
+      query = `SELECT ${selectCols} FROM (SELECT models.id AS page_id FROM models ${whereClause} ${orderClause}${pageClause}) AS page JOIN ${pageSource(db)} ON models.id = page.page_id ${orderClause}`;
     }
-    console.log('Executing query:', query);
-    console.log('With params:', params);
-    
-    const models = db.prepare(query).all(...params);
+    const models = ids ? db.prepare(query).all(JSON.stringify(ids)) : db.prepare(query).all(...params);
 
-    console.log(`Returning ${models.length} filtered models`);
+    debugLog('Returning filtered models:', models.length);
     return models;
   } catch (error) {
     console.error("Error in getModelsFiltered IPC:", error);
@@ -7625,9 +7382,7 @@ ipcMain.handle('remove-models-by-file-type-ids', async (event, catalogIds) => {
 
 const getSettingHandler = async (event, key) => {
   try {
-    console.log('Main Process - Getting setting:', key);
     const result = cachedPrepare('SELECT value FROM settings WHERE key = ?').get(key);
-    console.log('Main Process - Setting value:', result?.value);
     return result?.value || null;
   } catch (error) {
     console.error('Error getting setting:', error);
@@ -7837,15 +7592,6 @@ function getScanExcludeNames() {
 
 function shouldSkipDirectory(dirName) {
   return shouldSkipDirectoryName(dirName, getScanExcludeNames());
-}
-
-function isSkippedLibraryPath(filePath, extraLower) {
-  if (!filePath) return false;
-  const pathInfo = parseZipPath(filePath);
-  const diskPath = pathInfo.isZipEntry ? pathInfo.zipPath : filePath;
-  if (shouldSkipEntryPath(diskPath, extraLower)) return true;
-  if (pathInfo.isZipEntry && shouldSkipEntryPath(pathInfo.entryPath, extraLower)) return true;
-  return false;
 }
 
 // Update the scanDirectory function
@@ -8431,6 +8177,7 @@ ipcMain.handle('backup-database', async () => {
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
       const backupPath = path.join(dbDir, `printventory-backup-${timestamp}.db`);
 
+      await finishCatalogReads(db);
       if (db.open) {
         db.close();
       }
@@ -8470,6 +8217,7 @@ ipcMain.handle('backup-database', async () => {
       const dbPath = getDatabasePath();
 
       // Close the current database connection
+      await finishCatalogReads(db);
       db.close();
 
       // Copy the database file
@@ -8505,6 +8253,7 @@ ipcMain.handle('restore-database', async (event, payload = null) => {
       const dbPath = getDatabasePath();
       const buffer = Buffer.from(payload.base64, 'base64');
 
+      await finishCatalogReads(db);
       if (db.open) {
         db.close();
       }
@@ -8548,6 +8297,7 @@ ipcMain.handle('restore-database', async (event, payload = null) => {
       const dbPath = getDatabasePath();
 
       // Close the current database connection
+      await finishCatalogReads(db);
       db.close();
 
       // Copy the backup file over the existing database
@@ -9144,7 +8894,7 @@ ipcMain.handle('fetch-thangs-page', async (event, url) => {
     }
     console.log('Fetching Thangs page:', url);
     
-    const browser = await puppeteer.launch({
+    const browser = await require('puppeteer').launch({
       headless: 'new'  // Use new headless mode
     });
     
@@ -13135,215 +12885,121 @@ ipcMain.handle('get3MFSTL', async (event, filePath) => {
   }
 });
 
-// Read model file for preview (STL parsing in renderer)
+// Give the renderer exactly the requested bytes, without a temp file for ZIP entries.
 const readModelFileHandler = async (event, filePath) => {
   if (isUrlModel(filePath)) throw new Error('URL-only model has no file to read');
-  let tempPath = null;
   try {
-    // Handle zip entries — extract to OS temp, read, then delete
-    if (filePath.includes('::')) {
-      const pathInfo = parseZipPath(filePath);
-      tempPath = await extractModelFromZip(pathInfo.zipPath, pathInfo.entryPath);
-      const data = await fs.promises.readFile(tempPath);
-      return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
-    }
-
-    const data = await fs.promises.readFile(filePath);
-    return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+    const { isZipEntry, zipPath, entryPath } = parseZipPath(filePath);
+    const data = isZipEntry
+      ? await extractZipEntryBuffer(zipPath, entryPath)
+      : await fs.promises.readFile(filePath);
+    return data.byteLength === data.buffer.byteLength
+      ? data.buffer
+      : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
   } catch (error) {
     console.error(`Error reading model file ${filePath}:`, error);
     throw error;
-  } finally {
-    if (tempPath) {
-      await cleanupExtractTempFile(tempPath);
-    }
   }
 };
 ipcMain.handle('read-model-file', readModelFileHandler);
 // Register in handler registry for direct WebSocket invocation
 ipcHandlerRegistry.set('read-model-file', readModelFileHandler);
 
-// Parse 3MF preview handler
-const parse3mfPreviewHandler = async (event, filePath, requestId) => {
-  // Validate arguments - ensure filePath is a string, not an array
-  if (Array.isArray(filePath)) {
-    console.error('parse-3mf-preview: filePath is an array, extracting first element');
-    filePath = filePath[0];
+function runPreview3mfWorker(request, filePath, bytes, onStatus) {
+  const worker = createPreview3mfWorker(path.join(__dirname, 'preview-3mf-worker-node.js'));
+  return new Promise((resolve, reject) => {
+    request.reject = reject;
+    worker.on('message', ({ ok, json, error, type, message }) => {
+      if (request.cancelled) return;
+      if (type === 'status') onStatus(message);
+      else if (ok) resolve(json);
+      else reject(new Error(formatPreview3mfError(error || 'Failed to parse 3MF')));
+    });
+    worker.on('error', error => reject(new Error(formatPreview3mfError(error))));
+    worker.on('exit', code => reject(new Error(`3MF preview worker exited unexpectedly (code ${code})`)));
+    if (bytes) {
+      // ZIP entries are already in memory. Never transfer the shared Node buffer pool.
+      const buffer = bytes.byteLength === bytes.buffer.byteLength && !isMarkedAsUntransferable(bytes.buffer)
+        ? bytes.buffer
+        : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      worker.postMessage({ buffer }, [buffer]);
+    } else {
+      worker.postMessage({ filePath });
+    }
+  }).finally(() => {
+    request.reject = null;
+    worker.removeAllListeners('message');
+    worker.removeAllListeners('exit');
+    worker.terminate().catch(() => {});
+  });
+}
+
+function checkPreview3mfSize(size) {
+  if (size > PREVIEW_3MF_MAX_FILE_SIZE_MB * 1024 * 1024) {
+    throw new Error(
+      `3MF preview skipped: file is too large (${Math.round(size / 1024 / 1024)}MB > ${PREVIEW_3MF_MAX_FILE_SIZE_MB}MB)`
+    );
   }
+}
+
+const parse3mfPreviewHandler = async (event, filePath, requestId) => {
+  if (Array.isArray(filePath)) filePath = filePath[0];
   if (typeof filePath !== 'string') {
     throw new Error(`parse-3mf-preview: filePath must be a string, received ${typeof filePath}`);
   }
   if (isUrlModel(filePath)) throw new Error('URL-only model has no file to preview');
-  
-  const pathInfo = parseZipPath(filePath);
-  let actualFilePath = filePath;
-  let shouldCleanup = false;
-  let fileStat = null;
 
-  if (pathInfo.isZipEntry) {
-    if (isMacOsResourceForkEntry(pathInfo.entryPath)) {
-      throw new Error('macOS resource-fork entry is not a valid 3MF');
-    }
-    actualFilePath = await extractModelFromZip(pathInfo.zipPath, pathInfo.entryPath);
-    shouldCleanup = true;
+  const { isZipEntry, zipPath, entryPath } = parseZipPath(filePath);
+  if (isZipEntry && isMacOsResourceForkEntry(entryPath)) {
+    throw new Error('macOS resource-fork entry is not a valid 3MF');
   }
+
+  // Register before stat/cache/ZIP I/O so an older request cannot supersede a newer one.
+  for (const id of preview3mfWorkers.keys()) cancelPreview3mf(id);
+  const request = { cancelled: false };
+  preview3mfWorkers.set(requestId, request);
+  const checkCancelled = () => {
+    if (request.cancelled) throw new Error('Preview cancelled');
+  };
 
   try {
-    fileStat = await fs.promises.stat(actualFilePath);
-  } catch (error) {
-    console.error('Error statting 3MF preview file:', error);
-  }
+    const stat = await fs.promises.stat(isZipEntry ? zipPath : filePath);
+    checkCancelled();
+    if (!isZipEntry) checkPreview3mfSize(stat.size);
 
-  if (fileStat && fileStat.size > PREVIEW_3MF_MAX_FILE_SIZE_MB * 1024 * 1024) {
-    if (shouldCleanup && actualFilePath !== filePath) {
-      try { await fs.promises.unlink(actualFilePath); } catch {}
-    }
-    throw new Error(
-      `3MF preview skipped: file is too large (${Math.round(fileStat.size / 1024 / 1024)}MB > ${PREVIEW_3MF_MAX_FILE_SIZE_MB}MB)`
-    );
-  }
+    // Use the source archive's revision, not the mtime of a temporary extraction.
+    const target = process.env.PRINTVENTORY_PREVIEW_3MF_TARGET_TRIANGLES || '';
+    const cacheKey = `v10|${filePath}|${stat.size}|${stat.mtimeMs}|${target}|${PREVIEW_3MF_MAX_FILE_SIZE_MB}`;
+    if (lastPreview3mf?.key === cacheKey) return lastPreview3mf.json;
 
-  cancelAllPreview3mfWorkers();
-
-  // Bump preview cache version when simplification/placement logic changes
-  const cacheKey = fileStat ? `v9|${filePath}|${fileStat.size}|${fileStat.mtimeMs}` : null;
-  const cacheDir = getPreview3mfCacheDir();
-  const cacheHash = cacheKey ? crypto.createHash('sha256').update(cacheKey).digest('hex') : null;
-  const cachePath = cacheHash ? path.join(cacheDir, `${cacheHash}.json`) : null;
-
-  // In-memory cache
-  if (cacheKey && preview3mfCache.has(cacheKey)) {
-    const cached = preview3mfCache.get(cacheKey);
-    preview3mfCache.delete(cacheKey);
-    preview3mfCache.set(cacheKey, cached);
-    if (shouldCleanup && actualFilePath !== filePath) {
-      try { await fs.promises.unlink(actualFilePath); } catch {}
-    }
-    return preview3mfForTransport(cached);
-  }
-
-  // Disk cache
-  if (cachePath) {
-    try {
-      await fs.promises.mkdir(cacheDir, { recursive: true });
-      const cacheStat = await fs.promises.stat(cachePath);
-      if (cacheStat.size <= PREVIEW_3MF_MAX_DISK_CACHE_MB * 1024 * 1024) {
-        const cachedJson = await fs.promises.readFile(cachePath, 'utf8');
-        const parsed = preview3mfForTransport(JSON.parse(cachedJson));
-        preview3mfCache.set(cacheKey, parsed);
-        trimPreview3mfMemoryCache();
-        if (shouldCleanup && actualFilePath !== filePath) {
-          try { await fs.promises.unlink(actualFilePath); } catch {}
-        }
-        return parsed;
-      }
-      try { await fs.promises.unlink(cachePath); } catch {}
-    } catch (error) {
-      if (error && error.code !== 'ENOENT') {
-        console.error('Error reading 3MF preview cache:', error);
-      }
-    }
-  }
-
-  return new Promise((resolve, reject) => {
-    const workerPath = path.join(__dirname, 'preview-3mf-worker-node.js');
-    const entry = { worker: createPreview3mfWorker(workerPath) };
-    const worker = entry.worker;
-    let settled = false;
-
-    const finish = (handler) => {
-      if (settled) return;
-      settled = true;
-      worker.off('message', onMessage);
-      worker.off('error', onError);
-      worker.off('exit', onExit);
-      handler();
-    };
-
-    const cleanup = async () => {
-      preview3mfWorkers.delete(requestId);
-      terminatePreview3mfWorker(entry);
-      if (shouldCleanup && actualFilePath !== filePath) {
-        try { await fs.promises.unlink(actualFilePath); } catch {}
-      }
-    };
-
-    preview3mfWorkers.set(requestId, { worker, entry, reject, cleanup });
-
-    const onMessage = async (message) => {
-      const { ok, json, error, type, message: statusMessage } = message || {};
-      if (type === 'status') {
-        // Use global.sendEvent for server mode compatibility
+    const hash = crypto.createHash('sha256').update(cacheKey).digest('hex');
+    const cachePath = path.join(getPreview3mfCacheDir(), hash + '.bin');
+    let json = await preview3mfDisk.read(cachePath);
+    checkCancelled();
+    if (!json) {
+      const bytes = isZipEntry ? await extractZipEntryBuffer(zipPath, entryPath) : null;
+      checkCancelled();
+      if (bytes) checkPreview3mfSize(bytes.byteLength);
+      json = await runPreview3mfWorker(request, filePath, bytes, message => {
         if (isServerMode && global.broadcastEvent) {
-          global.broadcastEvent('3mf-preview-status', requestId, statusMessage);
-        } else if (event && event.sender) {
-          event.sender.send('3mf-preview-status', requestId, statusMessage);
+          global.broadcastEvent('3mf-preview-status', requestId, message);
+        } else if (event?.sender && !event.sender.isDestroyed()) {
+          event.sender.send('3mf-preview-status', requestId, message);
         }
-        return;
-      }
-
-      finish(async () => {
-        await cleanup();
-        if (!ok) {
-          reject(new Error(formatPreview3mfError(new Error(error || 'Failed to parse 3MF'))));
-          return;
-        }
-
-        if (cacheKey) {
-          preview3mfCache.set(cacheKey, json);
-          trimPreview3mfMemoryCache();
-          if (cachePath) {
-            try {
-              const serialized = serializePreview3mfForDisk(json);
-              if (serialized.length <= PREVIEW_3MF_MAX_DISK_CACHE_MB * 1024 * 1024) {
-                await fs.promises.mkdir(cacheDir, { recursive: true });
-                await fs.promises.writeFile(cachePath, serialized);
-              }
-            } catch (cacheError) {
-              console.error('Error writing 3MF preview cache:', cacheError);
-            }
-          }
-        }
-
-        resolve(preview3mfForTransport(json));
       });
-    };
-
-    const onError = async (error) => {
-      finish(async () => {
-        await cleanup();
-        reject(new Error(formatPreview3mfError(error)));
-      });
-    };
-
-    const onExit = async (code) => {
-      if (code === 0) return;
-      finish(async () => {
-        await cleanup();
-        reject(new Error(`3MF preview worker exited unexpectedly (code ${code})`));
-      });
-    };
-
-    worker.on('message', onMessage);
-    worker.on('error', onError);
-    worker.on('exit', onExit);
-
-    worker.postMessage({ filePath: actualFilePath });
-  });
+      checkCancelled();
+      preview3mfDisk.schedule(cachePath, json);
+    }
+    lastPreview3mf = { key: cacheKey, json: preview3mfForTransport(json, isServerMode) };
+    return lastPreview3mf.json;
+  } finally {
+    if (preview3mfWorkers.get(requestId) === request) preview3mfWorkers.delete(requestId);
+  }
 };
 
 ipcMain.handle('parse-3mf-preview', parse3mfPreviewHandler);
-// Register in handler registry for direct WebSocket invocation
 ipcHandlerRegistry.set('parse-3mf-preview', parse3mfPreviewHandler);
-
-ipcMain.handle('cancel-3mf-preview', async (event, requestId) => {
-  const entry = preview3mfWorkers.get(requestId);
-  if (!entry) return;
-
-  terminatePreview3mfWorker(entry.entry);
-  await entry.cleanup?.();
-  entry.reject?.(new Error('Preview cancelled'));
-});
+ipcMain.handle('cancel-3mf-preview', (_event, requestId) => cancelPreview3mf(requestId));
 
 // Handler to pull metadata from 3MF files
 ipcMain.handle('pull-3mf-metadata', async (event, filePaths) => {
@@ -15097,13 +14753,11 @@ ipcMain.handle('get-models-with-default-thumbnails', async () => {
 
 ipcMain.handle('get-folder-tree', async () => {
   try {
-    const rows = cachedPrepare('SELECT filePath FROM models').all();
-    const filePaths = rows.map((r) => r.filePath).filter(Boolean);
     const homes = readStlHomeDirectories();
     const envHomes = parseExcludePathList(process.env.STL_HOME);
     const lastScan = cachedPrepare('SELECT value FROM settings WHERE key = ?').get('directoryPath')?.value || '';
     const primary = homes[0] || envHomes[0] || '';
-    return buildFolderForest(filePaths, {
+    return await readCatalog(db, 'folders', {
       stlHome: primary,
       roots: [...homes, ...envHomes, lastScan].filter(Boolean)
     });
@@ -16416,21 +16070,18 @@ ipcMain.handle('upload-to-inbox', async (event, payload) => uploadFilesToInbox(p
 ipcHandlerRegistry.set('upload-to-inbox', async (event, payload) => uploadFilesToInbox(payload || {}));
 
 // Add this function before saveModel
-function verifyDatabaseIntegrity() {
+async function verifyDatabaseIntegrity() {
+  const connection = db;
+  if (!connection?.open) return false;
   try {
-    console.log('Verifying database integrity...');
-    
-    // Check if foreign keys are enabled
-    const foreignKeysEnabled = db.pragma('foreign_keys');
-    console.log(`Foreign keys enabled: ${foreignKeysEnabled}`);
-    
-    // Run integrity check
-    const integrityCheck = db.pragma('integrity_check');
-    console.log(`Integrity check result: ${JSON.stringify(integrityCheck)}`);
-    
-    repairModelTagsTable();
-    
-    return true;
+    const result = await checkIntegrity(connection);
+    if (db !== connection || !connection.open) return false;
+    if (result.length !== 1 || result[0].integrity_check !== 'ok') {
+      console.error('Database integrity check failed:', result);
+      return false;
+    }
+    console.log('Database integrity check passed');
+    return repairModelTagsTable();
   } catch (error) {
     console.error('Database integrity check failed:', error);
     return false;

@@ -255,7 +255,12 @@ let handling = false;
 function installMain(electron, { beforeQuit = async () => {} } = {}) {
   const { app, ipcMain, net, shell, BrowserWindow } = electron || {};
   if (!app || !ipcMain) return;
-  if (!app.isPackaged || process.argv.includes('--server') || process.argv.includes('--scheduled-backup')) return;
+  if (process.argv.includes('--server') || process.argv.includes('--scheduled-backup')) return;
+  if (!app.isPackaged) {
+    // The desktop UI still asks whether the update control is available.
+    ipcMain.handle('printsilo-update-state', () => ({ status: 'idle', can: false, auto: false }));
+    return;
+  }
   handling = true;
 
   const file = path.join(app.getPath('userData'), 'printsilo-update.json');

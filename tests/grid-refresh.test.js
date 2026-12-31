@@ -40,6 +40,25 @@ test('thumbnail patch misses a model that is not loaded', () => {
   assert.strictEqual(patched, false);
 });
 
+test('grid snapshots index the last card and stay correct after replacement, rename and removal', () => {
+  const rows = Array.from({ length: 3000 }, (_, i) => ({ filePath: 'file' + i }));
+  const last = rows.length - 1;
+  gridRefresh.rememberPathIndex(rows, new Map(rows.map((row, i) => ['p:' + row.filePath, i])));
+  let calls = 0;
+  const count = path => { calls++; return normalize(path); };
+  rows[last] = { filePath: 'FILE2999' };
+  assert.strictEqual(gridRefresh.patchLoadedModel(rows, 'file2999', { thumbnail: 'abc' }, count), true);
+  assert.strictEqual(rows[last].thumbnail, 'abc');
+  assert.strictEqual(calls, 1);
+  rows[last].filePath = 'new';
+  assert.strictEqual(gridRefresh.patchLoadedModel(rows, 'file2999', { thumbnail: 'stale' }, count), false);
+  assert.strictEqual(gridRefresh.loadedModelIndex(rows, 'new', count), last);
+  rows.splice(1, 1);
+  assert.strictEqual(gridRefresh.loadedModelIndex(rows, 'file2', count), 1);
+  assert.strictEqual(gridRefresh.loadedModelIndex(rows, 'file1', count), -1);
+  assert.strictEqual(rows[last - 1].thumbnail, 'abc');
+});
+
 test('detailed and preview keep a selection in view', () => {
   assert.strictEqual(gridRefresh.shouldFocusSelectionOnViewSwitch('detailed', 'preview', true), true);
   assert.strictEqual(gridRefresh.shouldFocusSelectionOnViewSwitch('preview', 'detailed', true), true);
@@ -142,6 +161,33 @@ test('progressive render holds a short page only while preserving scroll', () =>
   assert.strictEqual(gridRefresh.shouldHoldProgressiveRender(false, 500, 2000, false), false);
 });
 
+test('visible row search preserves touching edges, gaps and mixed group heights', () => {
+  const rows = [];
+  let top = 4;
+  for (let i = 0; i < 1000; i++) {
+    const bottom = top + (i % 7 ? 55 : 121);
+    rows.push({ top, bottom });
+    top = bottom + i % 3;
+  }
+  for (const start of [-500, 0, 4, 125, 126, 300, 10492, top - 1, top + 100]) {
+    for (const size of [0, 1, 56, 1300, 99999]) {
+      const expected = rows.filter(r => r.bottom >= start && r.top <= start + size);
+      assert.deepStrictEqual(gridRefresh.rowsInRange(rows, start, start + size), expected);
+    }
+  }
+  assert.deepStrictEqual(gridRefresh.rowsInRange([], 0, 100), []);
+});
+
+test('progressive updates flush on the last page, a slow page or a scroll near the end', () => {
+  const grid = { clientHeight: 100, scrollHeight: 5000, scrollTop: 0 };
+  assert(!gridRefresh.shouldPaintPage(5000, 6200, false, 50, grid));
+  assert(gridRefresh.shouldPaintPage(5000, 6200, true, 50, grid));
+  assert(gridRefresh.shouldPaintPage(5000, 6200, false, 1000, grid));
+  assert(gridRefresh.shouldPaintPage(5000, 10000, false, 1, grid));
+  grid.scrollTop = 4800;
+  assert(gridRefresh.shouldPaintPage(5000, 6200, false, 1, grid));
+});
+
 test('thumbnail reloads coalesce to one call per window', async () => {
   let calls = 0;
   const schedule = gridRefresh.createCoalescedRefresh(40, async () => {
@@ -234,6 +280,55 @@ test('user search still renders the first page immediately', async () => {
   assert.strictEqual(renders[0], 500);
   await waitFor(() => window._progressiveLibraryLoadActive === false);
   assert.ok(renders.includes(500));
+});
+
+test('desktop batches more rows after first paint and keeps the original query while typing', async () => {
+  for (const server of [true, false]) {
+    const { window } = loadSearch();
+    window.electron.isServerMode = async () => server;
+    const calls = [];
+    window.currentDirectoryFilter = 'original';
+    window.electron.getModelsFiltered = async ({ directory, limit, offset = 0 }) => {
+      calls.push([directory, limit, offset]);
+      window.currentDirectoryFilter = 'edited';
+      return new Array(offset ? 1 : 500).fill({});
+    };
+    await window.performCombinedSearch();
+    await waitFor(() => !window._progressiveLibraryLoadActive);
+    assert.deepStrictEqual(calls, [['original', 500, 0], ['original', server ? 1200 : 2400, 500]]);
+  }
+});
+
+test('a large search publishes stable snapshots and the exact final page even on a chunk boundary', async () => {
+  const { window } = loadSearch();
+  const snapshots = [];
+  const n = 500 + 1200 * 54;
+  window.electron.getModelsFiltered = async ({ limit, offset = 0 }) =>
+    Array.from({ length: Math.min(n - offset, limit) }, (_, i) => ({ id: i + offset }));
+  window.renderFiles = async models => snapshots.push({ models, length: models.length });
+  await window.performCombinedSearch();
+  await waitFor(() => !window._progressiveLibraryLoadActive);
+  assert(snapshots.length < 12);
+  assert.strictEqual(snapshots[0].length, 500);
+  for (const { models, length } of snapshots) assert.strictEqual(models.length, length);
+  assert.strictEqual(snapshots.at(-1).length, n);
+  assert(snapshots.at(-1).models.every((model, i) => model.id === i));
+});
+
+test('a superseded search cannot replace results from a newer filter', async () => {
+  const { window, renders } = loadSearch();
+  let release;
+  window.electron.getModelsFiltered = async ({ offset }) => {
+    if (!offset) return new Array(500).fill({});
+    return new Promise(resolve => { release = resolve; });
+  };
+  await window.performCombinedSearch();
+  await waitFor(() => !!release);
+  window.electron.getModelsFiltered = async () => [{ id: 99 }];
+  await window.performCombinedSearch();
+  release([{ id: 500 }]);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepStrictEqual(renders, [500, 1]);
 });
 
 test('tag refresh rebuilds only groups that contain a changed model', () => {

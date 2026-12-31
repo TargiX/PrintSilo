@@ -8,6 +8,7 @@ console.log('[Preview] preview.js script loaded');
   let previewControls = null;
   let previewModel = null;
   let previewAnimationId = null;
+  let previewCameraMoving = false;
   let previewAxesHelper = null;
   let previewAmbientLight = null;
   let previewHemiLight = null;
@@ -31,6 +32,7 @@ console.log('[Preview] preview.js script loaded');
   let previewFloorY = 0;
   let currentFilePath = null;
   let previewLoadToken = 0;
+  let previewLoadController = null;
   let preview3mfRequestId = null;
   let currentBundleGroupRecord = null;
   let previewFrom3mf = false;
@@ -191,18 +193,6 @@ console.log('[Preview] preview.js script loaded');
     setStudioPanelOpen(s.panelOpen !== false);
   }
 
-  function toArrayBuffer(raw) {
-    if (!raw) return null;
-    if (raw instanceof ArrayBuffer) return raw;
-    if (ArrayBuffer.isView(raw)) {
-      return raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
-    }
-    if (raw.buffer) {
-      return raw.buffer.slice(raw.byteOffset || 0, (raw.byteOffset || 0) + (raw.byteLength || raw.length || 0));
-    }
-    return null;
-  }
-
   function looksLikeHtmlOrJson(buf) {
     if (!buf || buf.byteLength < 1) return true;
     const s = new TextDecoder('latin1')
@@ -216,7 +206,7 @@ console.log('[Preview] preview.js script loaded');
   async function loadLibraryFileBuffer(filePath, options = {}) {
     const tryIpc = async () => {
       if (window.electron && typeof window.electron.readModelFile === 'function') {
-        return toArrayBuffer(await window.electron.readModelFile(filePath));
+        return window.MeshWorkers.exactBuffer(await window.electron.readModelFile(filePath));
       }
       return null;
     };
@@ -232,7 +222,7 @@ console.log('[Preview] preview.js script loaded');
     // Desktop local/UNC files: IPC. Fetching /api/file from the localhost UI origin
     // often returns HTML or a truncated body for Windows paths, which then parses
     // as an empty mesh ("No mesh geometry found").
-    if (!serverMode && !isZipEntry) {
+    if (!serverMode) {
       const ipcBuf = await tryIpc();
       if (ipcBuf && ipcBuf.byteLength > 0 && !looksLikeHtmlOrJson(ipcBuf)) {
         return ipcBuf;
@@ -411,6 +401,10 @@ console.log('[Preview] preview.js script loaded');
     const resetBtn = document.getElementById('preview-reset-view');
 
     // Close button handler - force close even if loading
+    dialog.addEventListener('close', () => {
+      // Native dialog dismissal and the error panel's Close button bypass our controls.
+      if (!dialog.open && previewLoadController) closePreview();
+    });
     closeBtn.addEventListener('click', () => {
       console.log('Close button clicked, forcing close...');
       closePreview();
@@ -507,17 +501,39 @@ console.log('[Preview] preview.js script loaded');
     });
   }
 
-  // Open preview modal
-  async function openPreview(filePath) {
-    console.log('[Preview] openPreview called with:', filePath);
+  function cancelPreviewLoad() {
+    previewLoadToken++;
+    previewLoadController?.abort();
+    previewLoadController = null;
     if (preview3mfRequestId) {
       window.electron.cancel3MFPreview?.(preview3mfRequestId);
       preview3mfRequestId = null;
     }
+  }
+
+  function beginPreviewLoad() {
+    window.PrintSiloQuick3D?.close();
+    cancelPreviewLoad();
+    previewLoadController = new AbortController();
+    return previewLoadToken;
+  }
+
+  async function showPreviewDialog(dialog, loadToken) {
+    dialog.showModal();
+    await new Promise(requestAnimationFrame);
+    if (!dialog.open || loadToken !== previewLoadToken) return false;
+    const canvas = document.getElementById('preview-canvas-container');
+    if (!canvas.clientWidth || !canvas.clientHeight) await new Promise(requestAnimationFrame);
+    return dialog.open && loadToken === previewLoadToken;
+  }
+
+  // Open preview modal
+  async function openPreview(filePath) {
+    console.log('[Preview] openPreview called with:', filePath);
     currentFilePath = filePath;
     currentBundleGroupRecord = null;
     hidePreviewSlicerMenu();
-    const loadToken = ++previewLoadToken;
+    const loadToken = beginPreviewLoad();
     const dialog = document.getElementById('preview-dialog');
     
     if (!dialog) {
@@ -540,11 +556,7 @@ console.log('[Preview] preview.js script loaded');
     hidePreviewPartPicker();
     updatePreviewSlicerButton();
 
-    // Open dialog
-    dialog.showModal();
-
-    // Wait a bit for dialog to fully render before initializing Three.js
-    await new Promise(resolve => setTimeout(resolve, 100));
+    if (!await showPreviewDialog(dialog, loadToken)) return;
 
     hideImageOnlyPreview();
     // Initialize Three.js scene
@@ -632,6 +644,8 @@ console.log('[Preview] preview.js script loaded');
     previewRenderer.setClearColor(0x000000, 0);
     previewRenderer.localClippingEnabled = true;
     previewRenderer.shadowMap.enabled = true;
+    previewRenderer.shadowMap.autoUpdate = false;
+    canvas.addEventListener('webglcontextrestored', invalidatePreviewScene);
     if (THREE.PCFSoftShadowMap) {
       previewRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
     }
@@ -675,7 +689,6 @@ console.log('[Preview] preview.js script loaded');
     createStudioRig();
 
     previewWireframe = false;
-    previewWireframe = false;
 
     // Add axes helper (initially hidden)
     previewAxesHelper = new THREE.AxesHelper(100);
@@ -688,6 +701,7 @@ console.log('[Preview] preview.js script loaded');
     if (typeof THREE.OrbitControls !== 'undefined') {
       console.log('Creating OrbitControls...');
       previewControls = new THREE.OrbitControls(previewCamera, previewRenderer.domElement);
+      previewControls.addEventListener('change', onPreviewCameraChange);
       previewControls.enableDamping = true;
       previewControls.dampingFactor = 0.05;
       previewControls.screenSpacePanning = true;
@@ -708,27 +722,7 @@ console.log('[Preview] preview.js script loaded');
     // Handle window resize
     window.addEventListener('resize', onPreviewResize);
 
-    // Start animation loop
-    animatePreview();
-  }
-
-  function getEncodedFilePath(filePath) {
-    try {
-      const normalizedPath = filePath.replace(/\\/g, '/');
-      const prefix = normalizedPath.startsWith('/') ? 'file://' : 'file:///';
-      return `${prefix}${normalizedPath}`
-        .replace(/#/g, '%23')
-        .replace(/\?/g, '%3F')
-        .replace(/\s/g, '%20')
-        .replace(/\(/g, '%28')
-        .replace(/\)/g, '%29')
-        .replace(/'/g, '%27')
-        .replace(/\[/g, '%5B')
-        .replace(/\]/g, '%5D');
-    } catch (error) {
-      console.error('Error encoding file path:', error);
-      return `file://${filePath.replace(/\\/g, '/').replace(/#/g, '%23').replace(/\s/g, '%20')}`;
-    }
+    invalidatePreviewScene();
   }
 
   const MAX_STL_TRIANGLES = 10000000;
@@ -745,56 +739,52 @@ console.log('[Preview] preview.js script loaded');
     }
   }
 
-  function loadSTLFromPath(filePath, loadToken) {
-    return new Promise((resolve, reject) => {
-      if (!THREE.STLLoader) {
-        reject(new Error('STLLoader not available'));
-        return;
-      }
-
-      const loader = new THREE.STLLoader();
-      const encodedFilePath = getEncodedFilePath(filePath);
-
-      fetch(encodedFilePath)
-        .then((res) => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          return res.arrayBuffer();
-        })
-        .then((buffer) => {
-          validateSTLBuffer(buffer);
-          return loader.parse(buffer);
-        })
-        .then((geometry) => {
-          if (loadToken !== previewLoadToken) {
-            reject(new Error('Preview cancelled'));
-            return;
-          }
-
-          if (!geometry) {
-            reject(new Error('Failed to parse STL geometry'));
-            return;
-          }
-
-          geometry.computeVertexNormals();
-          geometry.computeBoundingBox();
-          geometry.computeBoundingSphere();
-
-          const material = new THREE.MeshStandardMaterial({
-            color: 0x4a4a4a,
-            metalness: 0.85,
-            roughness: 0.35,
-            flatShading: false
-          });
-
-          const mesh = new THREE.Mesh(geometry, material);
-          resolve(mesh);
-        })
-        .catch((error) => {
-          console.error('STL preview load error:', error);
-          reject(error);
-        });
-    });
+  function restoreStlGeometry(data) {
+    const geometry = new THREE.BufferGeometry();
+    for (const [name, attr] of Object.entries(data.attributes)) {
+      geometry.setAttribute(name, new THREE.BufferAttribute(attr.array, attr.itemSize, attr.normalized));
+    }
+    geometry.groups = data.groups;
+    if (data.hasColors) {
+      geometry.hasColors = true;
+      geometry.alpha = data.alpha;
+    }
+    geometry.boundingBox = new THREE.Box3(
+      new THREE.Vector3().fromArray(data.min), new THREE.Vector3().fromArray(data.max)
+    );
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3().fromArray(data.center), data.radius);
+    return geometry;
   }
+
+  async function loadPreviewStlGeometry(filePath, signal) {
+    let arrayBuffer = await loadLibraryFileBuffer(filePath, { signal });
+    signal?.throwIfAborted();
+    validateSTLBuffer(arrayBuffer);
+
+    // Keep tiny binary meshes local. Even a 2 MiB file can stall the first
+    // WebGL frame, and a short ASCII STL can expand substantially.
+    if (arrayBuffer.byteLength >= 1024 * 1024 || looksLikeAsciiStl(arrayBuffer)) {
+      try {
+        const data = await window.MeshWorkers.preview.run(
+          () => ({ fileExtension: 'stl', preview: true, arrayBuffer }), { signal }
+        );
+        signal?.throwIfAborted();
+        return restoreStlGeometry(data);
+      } catch (error) {
+        if (!error.workerUnavailable || signal?.aborted) throw error;
+        // Some browser policies block workers. Re-read only if ownership moved.
+        if (!arrayBuffer.byteLength) arrayBuffer = await loadLibraryFileBuffer(filePath, { signal });
+        signal?.throwIfAborted();
+        validateSTLBuffer(arrayBuffer);
+      }
+    }
+
+    const geometry = new THREE.STLLoader().parse(arrayBuffer);
+    if (!geometry?.attributes.position?.count) throw new Error('Failed to parse STL geometry');
+    prepareStlPreviewGeometry(geometry, THREE);
+    return geometry;
+  }
+  window.loadPreviewStlGeometry = loadPreviewStlGeometry;
 
   // Slicer filament colors are sRGB hex; this three.js build reads hex as linear and the
   // renderer encodes to sRGB, which washes them out. Convert once after loading.
@@ -812,8 +802,18 @@ console.log('[Preview] preview.js script loaded');
   }
   window.linearizeFilamentColors = linearizeFilamentColors;
 
-  // Read-only handles for add-ons that draw into the preview (PrintSilo print bed).
+  function createPreview3mfObject(json) {
+    normalizePreview3mfGeometryArrays(json);
+    const object = new THREE.ObjectLoader().parse(json);
+    if (!object) throw new Error('Failed to parse 3MF preview');
+    linearizeFilamentColors(object);
+    return object;
+  }
+  window.createPreview3mfObject = createPreview3mfObject;
+
+  // Add-ons call requestRender after changing the scene or shadow casters.
   window.PreviewSceneApi = {
+    requestRender: invalidatePreviewScene,
     get scene() { return previewScene; },
     get camera() { return previewCamera; },
     get controls() { return previewControls; },
@@ -1048,7 +1048,7 @@ console.log('[Preview] preview.js script loaded');
               : `Loading ${ext.toUpperCase()} mesh...`;
         loading.querySelector('p').textContent = cad;
       }
-      const object = await window.loadModel(filePath);
+      const object = await window.loadModel(filePath, { signal: previewLoadController.signal, interactive: true });
       if (loadToken !== previewLoadToken) {
         throw new Error('Preview cancelled');
       }
@@ -1069,21 +1069,11 @@ console.log('[Preview] preview.js script loaded');
         throw new Error('STLLoader not available');
       }
 
-      const loader = new THREE.STLLoader();
-      const arrayBuffer = await loadLibraryFileBuffer(filePath);
+      const geometry = await loadPreviewStlGeometry(filePath, previewLoadController.signal);
       if (loadToken !== previewLoadToken) {
+        geometry.dispose();
         throw new Error('Preview cancelled');
       }
-
-      validateSTLBuffer(arrayBuffer);
-      const geometry = loader.parse(arrayBuffer);
-      if (!geometry) {
-        throw new Error('Failed to parse STL geometry');
-      }
-
-      geometry.computeVertexNormals();
-      geometry.computeBoundingBox();
-      geometry.computeBoundingSphere();
 
       const material = new THREE.MeshStandardMaterial({
         color: 0x4a9eff,
@@ -1114,14 +1104,7 @@ console.log('[Preview] preview.js script loaded');
       throw new Error('Failed to load 3MF file');
     }
 
-    normalizePreview3mfGeometryArrays(json);
-
-    const objectLoader = new THREE.ObjectLoader();
-    const object = objectLoader.parse(json);
-    if (!object) {
-      throw new Error('Failed to parse 3MF preview');
-    }
-    linearizeFilamentColors(object);
+    const object = createPreview3mfObject(json);
 
     // 3MF is Z-up; the studio camera and floor are Y-up.
     if (object.quaternion && THREE.Euler) {
@@ -1219,7 +1202,7 @@ console.log('[Preview] preview.js script loaded');
     const truncated = previewable.length > MAX_BUNDLE_PREVIEW_PARTS;
 
     currentFilePath = null;
-    const loadToken = ++previewLoadToken;
+    const loadToken = beginPreviewLoad();
     const dialog = document.getElementById('preview-dialog');
     if (!dialog) {
       console.error('[Preview] preview-dialog element not found!');
@@ -1248,8 +1231,7 @@ console.log('[Preview] preview.js script loaded');
     dimensions.textContent = '';
     updatePreviewSlicerButton();
 
-    dialog.showModal();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    if (!await showPreviewDialog(dialog, loadToken)) return;
     initPreviewScene();
 
     const root = new THREE.Group();
@@ -1277,10 +1259,10 @@ console.log('[Preview] preview.js script loaded');
         const center = box.getCenter(new THREE.Vector3());
         const size = box.getSize(new THREE.Vector3());
         obj.position.sub(center);
-        placed.push({ obj, size });
+        placed.push({ obj, size, fileName: child.fileName });
       } catch (error) {
         const message = error && error.message ? error.message : '';
-        if (message === 'Preview cancelled' || message.includes('Preview cancelled')) {
+        if (loadToken !== previewLoadToken || message.includes('Preview cancelled')) {
           return;
         }
         console.warn('Bundle preview skipped:', child.filePath, error);
@@ -1318,7 +1300,7 @@ console.log('[Preview] preview.js script loaded');
       const row = Math.floor(index / cols);
       entry.obj.position.x = col * cellSpacing;
       entry.obj.position.z = -row * cellSpacing;
-      entry.obj.name = child.fileName || entry.obj.name || `Part ${index + 1}`;
+      entry.obj.name = entry.fileName || entry.obj.name || `Part ${index + 1}`;
       entry.obj.userData.previewPart = true;
       entry.obj.userData.previewPartId = String(index);
       root.add(entry.obj);
@@ -1531,6 +1513,7 @@ console.log('[Preview] preview.js script loaded');
       previewControls.target.set(ox, lookY, oz);
       previewControls.update();
     }
+    requestPreviewFrame();
   }
 
   function hidePreviewPartPicker() {
@@ -1713,8 +1696,9 @@ console.log('[Preview] preview.js script loaded');
   }
 
   function clearFaceHighlight() {
-    if (!previewFaceHighlight) return;
+    if (!previewFaceHighlight?.visible) return;
     previewFaceHighlight.visible = false;
+    requestPreviewFrame();
   }
 
   function disposeFaceHighlight() {
@@ -1746,6 +1730,7 @@ console.log('[Preview] preview.js script loaded');
     previewFaceHighlight.position.copy(hit.point).addScaledVector(normal, Math.max(span * 0.002, 0.08));
     previewFaceHighlight.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
     previewFaceHighlight.visible = true;
+    requestPreviewFrame();
   }
 
   function updatePreviewControlsHint() {
@@ -1990,7 +1975,10 @@ console.log('[Preview] preview.js script loaded');
 
   function resetTurntable() {
     if (!previewTurntable) return;
-    previewTurntable.rotation.set(0, 0, 0);
+    const rotation = previewTurntable.rotation;
+    if (!rotation.x && !rotation.y && !rotation.z) return;
+    rotation.set(0, 0, 0);
+    invalidatePreviewScene();
   }
 
   function bindStudioControls() {
@@ -2482,6 +2470,8 @@ console.log('[Preview] preview.js script loaded');
   }
 
   function applyStudioSettings(options = {}) {
+    // Studio changes cover model, pose, selected parts, materials and lighting.
+    invalidatePreviewScene();
     const settings = readStudioForm();
     const panel = studioEl('preview-studio-panel');
     const container = document.getElementById('preview-canvas-container');
@@ -2539,6 +2529,7 @@ console.log('[Preview] preview.js script loaded');
 
     if (options.onlyLights) {
       applyStudioLights(settings);
+      notifyPreview('studio');
       return;
     }
 
@@ -2640,57 +2631,68 @@ console.log('[Preview] preview.js script loaded');
     hide(previewGrid);
     hide(previewEdges);
     const previousBackground = previewScene.background;
+    const clearColor = previewRenderer.getClearColor(new THREE.Color());
+    const clearAlpha = previewRenderer.getClearAlpha();
 
     if (transparent) {
       previewScene.background = null;
       hide(previewRoom);
       hide(previewGround);
-    hide(previewFloor);
+      hide(previewFloor);
       hide(previewReflection);
       previewRenderer.setClearColor(0x000000, 0);
     }
 
-    previewRenderer.render(previewScene, previewCamera);
     let dataUrl = '';
     try {
+      previewRenderer.shadowMap.needsUpdate = true;
+      previewRenderer.render(previewScene, previewCamera);
       dataUrl = previewRenderer.domElement.toDataURL('image/png');
     } catch (error) {
       console.error('[Preview] Failed to export image:', error);
       alert('Could not save the preview image.');
+    } finally {
+      hidden.forEach(([obj, visible]) => { obj.visible = visible; });
+      previewScene.background = previousBackground;
+      previewRenderer.setClearColor(clearColor, clearAlpha);
+      invalidatePreviewScene();
     }
-
-    hidden.forEach(([obj, visible]) => {
-      obj.visible = visible;
-    });
-    previewScene.background = previousBackground;
-    applyStudioSettings({ materials: false, room: true, reflection: true });
 
     if (!dataUrl) return;
     const suffix = transparent ? '-preview-transparent.png' : '-preview.png';
     downloadDataUrl(dataUrl, `${previewExportBasename()}${suffix}`);
   }
 
-  // Animation loop
-  let frameCount = 0;
-  function animatePreview() {
-    previewAnimationId = requestAnimationFrame(animatePreview);
+  // Camera movement can reuse the directional light's shadow map. Changes
+  // to the model or the light itself need a fresh map on the next frame.
+  function invalidatePreviewScene() {
+    if (!previewRenderer) return;
+    previewRenderer.shadowMap.needsUpdate = true;
+    requestPreviewFrame();
+  }
 
-    if (previewControls) {
-      previewControls.update();
+  function requestPreviewFrame() {
+    if (previewRenderer && previewAnimationId === null) {
+      previewAnimationId = requestAnimationFrame(drawPreview);
     }
+  }
 
-    if (previewRenderer && previewScene && previewCamera) {
-      previewRenderer.render(previewScene, previewCamera);
-      
-      // Log once for debugging
-      if (frameCount === 0) {
-        console.log('First render - Scene children:', previewScene.children.length);
-        console.log('Camera position:', previewCamera.position);
-        console.log('Camera looking at:', previewControls ? previewControls.target : 'no controls');
-        console.log('Canvas size:', previewRenderer.domElement.width, 'x', previewRenderer.domElement.height);
-      }
-      frameCount++;
+  function onPreviewCameraChange() {
+    previewCameraMoving = true;
+    requestPreviewFrame();
+  }
+
+  function drawPreview() {
+    previewAnimationId = null;
+    if (!previewRenderer || !previewScene || !previewCamera) return;
+    // OrbitControls emits change during damping until motion settles. A
+    // later PNG export or material change must not nudge a stationary camera.
+    if (previewModel && (previewCameraMoving || previewControls?.autoRotate)) {
+      previewCameraMoving = false;
+      previewControls?.update();
     }
+    previewRenderer.render(previewScene, previewCamera);
+    if (previewModel && previewControls?.autoRotate) requestPreviewFrame();
   }
 
   // Handle window resize
@@ -2700,10 +2702,11 @@ console.log('[Preview] preview.js script loaded');
     const container = document.getElementById('preview-canvas-container');
     const width = container.clientWidth;
     const height = container.clientHeight;
-
+    if (!width || !height) return;
     previewCamera.aspect = width / height;
     previewCamera.updateProjectionMatrix();
     previewRenderer.setSize(width, height);
+    requestPreviewFrame();
   }
 
   function disposeObject3D(object) {
@@ -2724,7 +2727,7 @@ console.log('[Preview] preview.js script loaded');
   function cleanupPreviewScene() {
     notifyPreview('closing');
     // Stop animation
-    if (previewAnimationId) {
+    if (previewAnimationId !== null) {
       cancelAnimationFrame(previewAnimationId);
       previewAnimationId = null;
     }
@@ -2766,11 +2769,13 @@ console.log('[Preview] preview.js script loaded');
     }
 
     if (previewRenderer) {
+      previewRenderer.domElement.removeEventListener('webglcontextrestored', invalidatePreviewScene);
       previewRenderer.dispose();
       previewRenderer = null;
     }
 
     if (previewControls) {
+      previewControls.removeEventListener('change', onPreviewCameraChange);
       previewControls.dispose();
       previewControls = null;
     }
@@ -2790,6 +2795,7 @@ console.log('[Preview] preview.js script loaded');
     previewReflection = null;
     previewEdges = null;
     previewTurntable = null;
+    previewCameraMoving = false;
     previewAutoRotate = false;
     turntablePointer = null;
     disposeFaceHighlight();
@@ -2800,14 +2806,10 @@ console.log('[Preview] preview.js script loaded');
   // Close preview modal
   function closePreview() {
     const dialog = document.getElementById('preview-dialog');
-    previewLoadToken++;
-    if (preview3mfRequestId) {
-      window.electron.cancel3MFPreview?.(preview3mfRequestId);
-      preview3mfRequestId = null;
-    }
+    cancelPreviewLoad();
     hideImageOnlyPreview();
     cleanupPreviewScene();
-    dialog.close();
+    if (dialog.open) dialog.close();
     currentFilePath = null;
     currentBundleGroupRecord = null;
     hidePreviewPartPicker();

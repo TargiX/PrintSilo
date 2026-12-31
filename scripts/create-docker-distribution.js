@@ -112,6 +112,11 @@ const filesToCopy = [
   'extension-inbox.js'
 ];
 
+// Keep Electron's local modules, including worker dependencies, in the server package.
+for (const entry of packageJson.build.files) {
+  if (/^[\w-]+\.(js|css)$/.test(entry) && !filesToCopy.includes(entry)) filesToCopy.push(entry);
+}
+
 // Copy files
 console.log('Copying files...');
 const missingFiles = filesToCopy.filter((file) => !fs.existsSync(file));
@@ -123,6 +128,8 @@ if (missingFiles.length) {
 filesToCopy.forEach((file) => {
   fs.copyFileSync(file, path.join(dockerDistDir, file));
 });
+fs.mkdirSync(path.join(dockerDistDir, 'scripts'), { recursive: true });
+fs.copyFileSync('scripts/run-server.sh', path.join(dockerDistDir, 'scripts', 'run-server.sh'));
 
 // Copy assets
 console.log('Copying assets...');

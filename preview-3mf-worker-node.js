@@ -1,4 +1,4 @@
-const { parentPort } = require('worker_threads');
+const { parentPort, isMarkedAsUntransferable } = require('worker_threads');
 const fs = require('fs');
 const { Simple3MFLoader } = require('./threemf-loader-simple.js');
 
@@ -6,14 +6,29 @@ function postStatus(message) {
   parentPort.postMessage({ ok: true, type: 'status', message });
 }
 
-parentPort.on('message', async (message) => {
-  const { filePath } = message || {};
-  let arrayBuffer = null;
+// Geometry views may share storage. Transfer each owned buffer just once.
+function geometryTransfers(json) {
+  const buffers = new Set();
+  for (const { data } of json.geometries || []) {
+    for (const field of [...Object.values(data?.attributes || {}), data?.index]) {
+      const buffer = field?.array?.buffer;
+      if (buffer instanceof ArrayBuffer && !isMarkedAsUntransferable(buffer)) buffers.add(buffer);
+    }
+  }
+  return [...buffers];
+}
+
+parentPort.on('message', async ({ filePath, buffer }) => {
+  let arrayBuffer = buffer;
 
   try {
-    postStatus('Reading 3MF file...');
-    const data = await fs.promises.readFile(filePath);
-    arrayBuffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+    if (!arrayBuffer) {
+      postStatus('Reading 3MF file...');
+      const data = await fs.promises.readFile(filePath);
+      arrayBuffer = data.byteLength === data.buffer.byteLength
+        ? data.buffer
+        : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+    }
 
     postStatus('Parsing 3MF data...');
     const loader = new Simple3MFLoader({ onStatus: postStatus });
@@ -35,7 +50,7 @@ parentPort.on('message', async (message) => {
     }
 
     postStatus('Building preview...');
-    parentPort.postMessage({ ok: true, json: jsonData });
+    parentPort.postMessage({ ok: true, json: jsonData }, geometryTransfers(jsonData));
   } catch (error) {
     parentPort.postMessage({
       ok: false,

@@ -256,22 +256,29 @@ test.describe('Printventory full application E2E', () => {
     await clearAllFilters(window);
   });
 
-  test('Filter: invert filters toggles result set', async () => {
+  test('Filter: invert a filename with NOT inside the current results', async () => {
     await clearAllFilters(window);
-    const samplePath = await findFilePath(window, (p) => /\.stl$/i.test(p.split('::').pop()));
+    await selectFilter('filetype-select', 'stl');
+    await applyFilters(window);
+    const visiblePaths = () => window.evaluate(() =>
+      document.querySelector('.file-grid').currentModels.map(model => model.filePath));
+    const before = await visiblePaths();
+    const samplePath = before.find(p => !p.includes('::'));
     expect(samplePath).toBeTruthy();
-    const fileName = samplePath.split(/[/\\]/).pop();
 
-    await window.locator('#search-filter-input').fill(fileName);
+    // PrintSilo exposes NOT in the query builder and hides the legacy Invert button.
+    await window.locator('#search-add-not-btn').click();
+    await window.locator('#search-filter-input').fill(samplePath.split(/[/\\]/).pop());
     await window.locator('#filter-search-button').click();
     await applyFilters(window);
-    await expect(window.getByText('No models match your filters')).not.toBeVisible();
-
-    await window.locator('#invert-filter-button').click();
-    await applyFilters(window);
-    await expect(window.locator('#invert-filter-button')).toHaveClass(/active/);
-
+    const after = await visiblePaths();
+    expect(after).not.toContain(samplePath);
+    expect(after.length).toBeLessThan(before.length);
+    expect(after.length).toBeGreaterThan(0);
+    const stlPaths = new Set(before);
+    expect(after.every(file => stlPaths.has(file))).toBe(true);
     await clearAllFilters(window);
+    await expectViewCount(window, libraryTotal);
   });
 
   test('Filter: multi-filter search + file type + clear all', async () => {

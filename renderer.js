@@ -1822,14 +1822,9 @@ function findKnownModel(filePath) {
   const grid = document.querySelector('.file-grid');
   if (grid && Array.isArray(grid.currentModels)) pools.push(grid.currentModels);
   if (Array.isArray(allFilteredModels)) pools.push(allFilteredModels);
-  for (let p = 0; p < pools.length; p++) {
-    const list = pools[p];
-    for (let i = 0; i < list.length; i++) {
-      const model = list[i];
-      if (!model || !model.filePath) continue;
-      if (normalizePathForComparison(model.filePath) !== norm) continue;
-      return model;
-    }
+  for (const list of pools) {
+    const i = window.gridRefresh.loadedModelIndex(list, norm, normalizePathForComparison);
+    if (i >= 0) return list[i];
   }
   return null;
 }
@@ -2152,7 +2147,9 @@ function ensureVisibleThumbnailQueued(itemEl, model, thumbPriority) {
 
 function enqueueRenderTask(task) {
   if (!task || !task.filePath) return false;
-  pruneDisconnectedRenderTasks();
+  // Dequeue already prunes detached cells. Avoid scanning the entire queue
+  // for each new tile unless we actually need to make room.
+  if (renderQueue.length >= RENDER_QUEUE_SOFT_CAP) pruneDisconnectedRenderTasks();
   if (renderQueue.length >= RENDER_QUEUE_SOFT_CAP) {
     // Drop lowest-priority (usually off-screen) tasks first.
     // Never soft-cap-drop scan/bulk jobs that intentionally use detached containers.
@@ -2276,7 +2273,9 @@ let isRenderCancelled = false;
 let isBackgrounded = false;
 
 // Add these at the top with other global variables
-let RENDER_DELAY = 200; // Increase delay between renders to 200ms
+// Let the desktop paint between visible thumbnail jobs. Offscreen and
+// server jobs keep their longer pauses and existing memory limits.
+let RENDER_DELAY = 16;
 let autoStartedRendering = false;
 let thumbnailCache = new Map();
 let sharedRenderer = null;
@@ -2718,37 +2717,20 @@ async function saveThumbnailIfReal(filePath, thumbnail) {
   return true;
 }
 
-const stepParseJobHandlers = new Map();
-let sharedStepParseWorker = null;
-
-function coerceModelArrayBuffer(raw) {
-  if (!raw) return null;
-  if (raw instanceof ArrayBuffer) return raw.byteLength ? raw : null;
-  if (ArrayBuffer.isView(raw)) {
-    return raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+async function readModelArrayBuffer(pathToRead, signal) {
+  if (signal?.aborted) return null;
+  try {
+    const raw = typeof window.loadLibraryFileBuffer === 'function'
+      ? await window.loadLibraryFileBuffer(pathToRead, { signal })
+      : await window.electron.readModelFile(pathToRead);
+    const buffer = window.MeshWorkers.exactBuffer(raw);
+    return buffer?.byteLength ? buffer : null;
+  } catch (_) {
+    return null;
   }
-  if (raw.buffer) {
-    return raw.buffer.slice(raw.byteOffset || 0, (raw.byteOffset || 0) + (raw.byteLength || raw.length || 0));
-  }
-  return null;
 }
 
-async function readModelArrayBuffer(pathToRead) {
-  if (typeof window.loadLibraryFileBuffer === 'function') {
-    try {
-      const buf = coerceModelArrayBuffer(await window.loadLibraryFileBuffer(pathToRead));
-      if (buf) return buf;
-    } catch (_) { /* try IPC */ }
-  }
-  if (window.electron && typeof window.electron.readModelFile === 'function') {
-    try {
-      return coerceModelArrayBuffer(await window.electron.readModelFile(pathToRead));
-    } catch (_) { /* ignore */ }
-  }
-  return null;
-}
-
-async function collectStepAssemblyBuffers(rootPath, rootBuffer) {
+async function collectStepAssemblyBuffers(rootPath, rootBuffer, signal) {
   const list = window.StepAssembly && window.StepAssembly.listStepExternalFileNames;
   const sibling = window.StepAssembly && window.StepAssembly.siblingStepPath;
   if (typeof list !== 'function' || typeof sibling !== 'function' || !rootBuffer) return [];
@@ -2768,10 +2750,10 @@ async function collectStepAssemblyBuffers(rootPath, rootBuffer) {
       return;
     }
     for (const name of names) {
-      if (leaves.length >= maxFiles) return;
+      if (leaves.length >= maxFiles || signal?.aborted) return;
       const childPath = sibling(filePath, name);
       if (!childPath) continue;
-      const childBuf = await readModelArrayBuffer(childPath);
+      const childBuf = await readModelArrayBuffer(childPath, signal);
       if (!childBuf) continue;
       await walk(childPath, childBuf);
     }
@@ -2781,418 +2763,101 @@ async function collectStepAssemblyBuffers(rootPath, rootBuffer) {
   return leaves;
 }
 
-function getSharedStepParseWorker() {
-  if (sharedStepParseWorker) return sharedStepParseWorker;
-  const worker = new Worker('parse-worker.js');
-  worker.onmessage = function(e) {
-    const handler = stepParseJobHandlers.get(e.data && e.data.id);
-    if (handler) handler(e);
-  };
-  worker.onerror = function(error) {
-    console.error('Shared STEP parse worker failed:', error.message);
-    const pending = [...stepParseJobHandlers.entries()];
-    stepParseJobHandlers.clear();
-    try { worker.terminate(); } catch (_) { /* ignore */ }
-    sharedStepParseWorker = null;
-    pending.forEach(([id, handler]) => {
-      try {
-        handler({ data: { id, success: false, error: error.message || 'STEP worker failed' } });
-      } catch (_) { /* ignore */ }
-    });
-  };
-  sharedStepParseWorker = worker;
-  return worker;
+// Normally the file arrives via loadLibraryFileBuffer. Preserve the worker URL
+// fallback for browser/UNC paths and older desktop bridges.
+async function fallbackModelUrl(filePath) {
+  const serverMode = await window.electron.isServerMode().catch(() => false);
+  if (serverMode || filePath.startsWith('\\\\') || filePath.includes('::')) {
+    const route = filePath.includes('::') ? 'download' : 'file';
+    let origin = window.location.origin;
+    if (!/^https?:/i.test(origin)) {
+      const port = await window.electron.getSetting('browserExtensionPort').catch(() => null);
+      origin = 'http://localhost:' + (port || 5000);
+    }
+    return `${origin}/api/${route}/${encodeURIComponent(filePath)}`;
+  }
+  const local = filePath.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/');
+  return /^[A-Za-z]:/.test(filePath) ? 'file:///' + local.replace('%3A', ':') : 'file://' + local;
 }
 
 async function loadModel(filePath, options = {}) {
-  if (filePath && filePath.startsWith('url::')) {
-    return null;
-  }
-  const signal = options && options.signal;
-  const throwIfAborted = () => {
-    if (signal && signal.aborted) {
-      const err = new Error('Load aborted');
-      err.thumbnailLoadAborted = true;
-      throw err;
-    }
-  };
-  const startTime = Date.now();
-  console.log(`[DEBUG] loadModel: Start loading ${filePath}`);
-  try {
-    console.log('loadModel: Starting for file:', filePath);
-    
-    // Check if this is a zip entry
-    const pathInfo = parseZipPath(filePath);
-    let actualFilePath = filePath;
-    let tempFilePath = null;
-    
-    if (pathInfo.isZipEntry) {
-      console.log(`[DEBUG] loadModel: Detected zip entry, extracting to temp file`);
-      try {
-        // Extract to temp file
-        actualFilePath = await window.electron.extractModelFromZip(filePath);
-        tempFilePath = actualFilePath;
-        throwIfAborted();
-        console.log(`[DEBUG] loadModel: Extracted to temp file: ${actualFilePath}`);
-      } catch (error) {
-        console.error(`[DEBUG] loadModel: Error extracting zip entry: ${error}`);
-        throw new Error(`Failed to extract model from zip: ${error.message}`);
-      }
-    }
-    
-    const fileExtension = actualFilePath.split('.').pop().toLowerCase();
+  if (!filePath || filePath.startsWith('url::')) return null;
+  const { signal, interactive, ignoreStlHeader, checkedEmbeddedImages } = options;
+  const fileExtension = filePath.split('.').pop().toLowerCase();
+  if (!isRenderable3dExtension(fileExtension)) return null;
 
-    // Standalone .zip (container only): no 3D model to load — treat like scan zip
-    if (fileExtension === 'zip') {
-      console.log(`[DEBUG] loadModel: Standalone .zip file, skipping 3D load`);
-      return null;
-    }
-    
-    // Only mesh-loadable types are rendered; other types use typed placeholders
-    if (!isRenderable3dExtension(fileExtension)) {
-      return null;
-    }
-    
-    // For 3MF files, check for embedded images BEFORE 3D loading
-    // NOTE: This is a safety check - renderModelToPNG should have already checked
-    // and returned early if embedded images exist. This prevents unnecessary 3D loading.
-    if (fileExtension === '3mf') {
-      console.log(`[DEBUG] loadModel: Checking for embedded images in 3MF: ${actualFilePath}`);
+  if (fileExtension === '3mf' && !checkedEmbeddedImages) {
+    try {
+      const images = await window.electron.get3MFImages(filePath);
+      if (images?.length) return null;
+    } catch (_) { /* Try the mesh if no embedded preview could be read. */ }
+  }
+
+  // A Windows path saved by the extension may only exist on the client.
+  if (/^[A-Za-z]:/.test(filePath) && !filePath.includes('::') &&
+      await window.electron.isServerMode().catch(() => false)) {
+    try {
+      const check = await fetch(await fallbackModelUrl(filePath), { method: 'HEAD', signal });
+      if (check.status === 404) return null;
+    } catch (_) { /* Keep the IPC fallback. */ }
+  }
+
+  const cad = ['step', 'stp', 'igs', 'iges'].includes(fileExtension);
+  const pool = cad ? window.MeshWorkers.cad
+    : (interactive ? window.MeshWorkers.preview : window.MeshWorkers.thumbnails);
+  const data = await pool.run(async () => {
+    const arrayBuffer = await readModelArrayBuffer(filePath, signal);
+    if (signal?.aborted) return {};
+    let extraBuffers;
+    if (arrayBuffer && (fileExtension === 'step' || fileExtension === 'stp')) {
       try {
-        const images = await window.electron.get3MFImages(pathInfo.isZipEntry ? filePath : actualFilePath);
-        if (images && images.length > 0) {
-          console.log(`[DEBUG] loadModel: WARNING - Found embedded image in 3MF but loadModel was still called for ${filePath}`);
-          console.log(`[DEBUG] loadModel: Returning null to skip 3D loading - embedded image should be used instead`);
-          // Note: Temp file cleanup handled by OS
-          // Return null to skip 3D loading - embedded image should be used instead
-          return null;
-        } else {
-          console.log(`[DEBUG] loadModel: No embedded images found, proceeding with 3D loading for ${filePath}`);
-        }
-      } catch (imageError) {
-        console.error(`[DEBUG] loadModel: Error checking for embedded image: ${imageError}`);
-        // Continue with 3D loading if there's an error checking for images
-      }
-    }
-    
-    // Check if we're in server mode - use HTTP endpoint instead of file://
-    const serverMode = await window.electron.isServerMode().catch(() => false);
-    
-    let encodedFilePath;
-    
-    // Check if this is a UNC path (works in both server and non-server mode)
-    const isUncPath = actualFilePath.startsWith('\\\\') && !/^[A-Za-z]:/.test(actualFilePath);
-    
-    if (serverMode || isUncPath) {
-      // In server mode, or for UNC paths in any mode, use HTTP endpoint
-      // Encode the path for URL
-      const encodedPath = encodeURIComponent(actualFilePath);
-      // Use full URL for HTTP endpoint (Three.js loaders need absolute URLs)
-      // In server mode (browser access), use current window origin
-      // In non-server mode (Electron) with UNC paths, HTTP server runs on localhost:5000
-      const serverPort = (await window.electron.getSetting('browserExtensionPort').catch(() => null)) || 5000;
-      if (serverMode && window.location.origin && window.location.origin !== 'null' && window.location.origin !== 'file://') {
-        // Server mode with browser access - use current origin
-        encodedFilePath = `${window.location.origin}/api/file/${encodedPath}`;
-      } else {
-        // Electron mode with UNC paths - HTTP server runs on localhost:5000
-        encodedFilePath = `http://localhost:${serverPort}/api/file/${encodedPath}`;
-      }
-      console.log(`loadModel: Using HTTP endpoint ${serverMode ? 'for server mode' : 'for UNC path'}:`, encodedFilePath);
-      // In server mode, client paths (e.g. C:\ from extension) are not on the server; avoid loader error by checking first
-      if (serverMode && /^[A-Za-z]:/.test(actualFilePath)) {
-        try {
-          const check = await fetch(encodedFilePath, { method: 'HEAD' });
-          if (check.status === 404) {
-            console.log('loadModel: File not on server (client path), skipping 3D load');
-            return null;
-          }
-        } catch (e) { /* proceed to load */ }
-      }
-    } else if (/^[A-Za-z]:/.test(actualFilePath)) {
-      // Check if we're running on Windows (starts with drive letter)
-      // For Windows paths: 
-      // 1. Convert backslashes to forward slashes
-      // 2. Add file:/// protocol
-      // 3. Properly encode special characters
-      
-      try {
-        // First normalize the path to use forward slashes
-        const normalizedPath = actualFilePath.replace(/\\/g, '/');
-        
-        // Create URL object for proper handling - this works better for Windows paths
-        const fileUrl = new URL(`file:///${normalizedPath}`);
-        
-        // Get the properly encoded pathname from the URL
-        encodedFilePath = fileUrl.href;
-        
-        // Explicitly handle hash character in path segments
-        if (normalizedPath.includes('#')) {
-          // Replace the hash character with its URL encoding (%23)
-          // But ensure we don't double-encode anything
-          encodedFilePath = encodedFilePath.replace(/#/g, '%23');
-        }
-        
-        // Ensure other problematic characters are properly encoded
-        encodedFilePath = encodedFilePath
-          .replace(/\?/g, '%3F')
-          .replace(/\s/g, '%20')
-          .replace(/\(/g, '%28')
-          .replace(/\)/g, '%29')
-          .replace(/'/g, '%27')
-          .replace(/\[/g, '%5B')
-          .replace(/\]/g, '%5D');
+        extraBuffers = await collectStepAssemblyBuffers(filePath, arrayBuffer, signal);
       } catch (error) {
-        console.error('Error creating URL from file path:', error);
-        
-        // Fallback method: direct string replacement
-        const normalizedPath = actualFilePath.replace(/\\/g, '/');
-        encodedFilePath = `file:///${normalizedPath}`
-            .replace(/#/g, '%23')
-            .replace(/\s/g, '%20');
+        console.warn('STEP assembly resolve failed:', error);
       }
-      
-      console.log('loadModel: Encoded Windows path:', encodedFilePath);
+    }
+    const url = arrayBuffer ? undefined : await fallbackModelUrl(filePath);
+    return { fileExtension, arrayBuffer, extraBuffers, url, ignoreStlHeader: !!ignoreStlHeader };
+  }, { signal, bytes: thumbLoadWatcher.inFlight.get(filePath) || 0 });
+
+  const group = new THREE.Group();
+  const material = new THREE.MeshStandardMaterial({
+    color: getModelColor(),
+    metalness: 0.3,
+    roughness: 0.4
+  });
+
+  data.geometries.forEach(geoData => {
+    if (!geoData.position || geoData.position.length < 9) return;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(geoData.position, 3));
+    if (geoData.index) geometry.setIndex(new THREE.BufferAttribute(geoData.index, 1));
+    // parse-worker already repairs individual faces and computes missing normals.
+    if (geoData.normal && geoData.normal.length >= geoData.position.length) {
+      geometry.setAttribute('normal', new THREE.BufferAttribute(geoData.normal, 3));
     } else {
-      // For non-Windows paths, use a direct encoding approach
-      try {
-        const normalizedPath = actualFilePath.replace(/\\/g, '/');
-        
-        // Simply replace problematic characters directly
-        encodedFilePath = `file://${normalizedPath}`
-            .replace(/#/g, '%23')
-            .replace(/\s/g, '%20')
-            .replace(/\(/g, '%28')
-            .replace(/\)/g, '%29')
-            .replace(/'/g, '%27')
-            .replace(/\[/g, '%5B')
-            .replace(/\]/g, '%5D');
-      } catch (error) {
-        console.error('Error encoding non-Windows file path:', error);
-        // Super simple fallback
-        encodedFilePath = `file://${actualFilePath.replace(/#/g, '%23')}`;
-      }
-      console.log('loadModel: Encoded Unix path:', encodedFilePath);
+      geometry.computeVertexNormals();
     }
-    
-    // If no embedded image found, proceed with 3D loading using Web Worker
-    if (!isRenderable3dExtension(fileExtension)) {
-      throw new Error(`Unsupported file type: ${fileExtension}`);
+    if (geoData.uv && geoData.uv.length >= (geoData.position.length / 3) * 2) {
+      geometry.setAttribute('uv', new THREE.BufferAttribute(geoData.uv, 2));
     }
-
-    // Prefer HTTP /api/file (or /api/download for zip entries) so server-mode
-    // WebSocket IPC does not base64 the entire STL/3MF. Fall back to IPC.
-    let modelArrayBuffer = null;
-    const loadBuffer = window.loadLibraryFileBuffer;
-    if (typeof loadBuffer === 'function') {
-      try {
-        modelArrayBuffer = await loadBuffer(filePath, { signal });
-      } catch (e) {
-        if (signal && signal.aborted) throwIfAborted();
-        console.warn('loadModel: loadLibraryFileBuffer failed, worker will use URL:', e);
-      }
-    } else if (window.electron && typeof window.electron.readModelFile === 'function') {
-      try {
-        const raw = await window.electron.readModelFile(filePath);
-        if (raw) {
-          if (raw instanceof ArrayBuffer) {
-            modelArrayBuffer = raw;
-          } else if (ArrayBuffer.isView(raw)) {
-            modelArrayBuffer = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
-          } else if (raw.buffer) {
-            modelArrayBuffer = raw.buffer.slice(raw.byteOffset || 0, (raw.byteOffset || 0) + (raw.byteLength || raw.length || 0));
-          }
-        }
-      } catch (e) {
-        console.warn('loadModel: readModelFile failed, worker will use URL:', e);
-      }
+    const meshMaterial = (geoData.color && geoData.color.length >= 3)
+      ? new THREE.MeshStandardMaterial({
+          color: new THREE.Color(geoData.color[0], geoData.color[1], geoData.color[2]),
+          metalness: 0.3,
+          roughness: 0.4
+        })
+      : material;
+    const mesh = new THREE.Mesh(geometry, meshMaterial);
+    if (geoData.matrix) {
+      mesh.applyMatrix4(new THREE.Matrix4().fromArray(geoData.matrix));
     }
+    group.add(mesh);
+  });
 
-    if (modelArrayBuffer && ArrayBuffer.isView(modelArrayBuffer)) {
-      modelArrayBuffer = modelArrayBuffer.buffer.slice(
-        modelArrayBuffer.byteOffset,
-        modelArrayBuffer.byteOffset + modelArrayBuffer.byteLength
-      );
-    }
-    if (modelArrayBuffer instanceof ArrayBuffer && modelArrayBuffer.byteLength > 0) {
-      const copy = new ArrayBuffer(modelArrayBuffer.byteLength);
-      new Uint8Array(copy).set(new Uint8Array(modelArrayBuffer));
-      modelArrayBuffer = copy;
-    }
-
-    let stepExtraBuffers = [];
-    if ((fileExtension === 'step' || fileExtension === 'stp') && modelArrayBuffer) {
-      try {
-        stepExtraBuffers = await collectStepAssemblyBuffers(filePath, modelArrayBuffer);
-        if (stepExtraBuffers.length) {
-          console.log(`[DEBUG] loadModel: STEP assembly resolved ${stepExtraBuffers.length} part file(s) for ${filePath}`);
-        }
-      } catch (assemblyError) {
-        console.warn('loadModel: STEP assembly resolve failed:', assemblyError);
-      }
-    }
-
-    throwIfAborted();
-
-    return new Promise((resolve, reject) => {
-      const reuseWorker = fileExtension === 'step' || fileExtension === 'stp'
-        || fileExtension === 'igs' || fileExtension === 'iges';
-      const worker = reuseWorker ? getSharedStepParseWorker() : new Worker('parse-worker.js');
-      const jobId = Date.now().toString() + Math.random().toString();
-      let settled = false;
-
-      const cleanupJob = () => {
-        if (reuseWorker) stepParseJobHandlers.delete(jobId);
-      };
-
-      const finish = (fn) => {
-        if (settled) return;
-        settled = true;
-        cleanupJob();
-        if (!reuseWorker) {
-          try { worker.terminate(); } catch (_) { /* ignore */ }
-        }
-        fn();
-      };
-
-      const abortLoad = () => {
-        finish(() => {
-          const err = new Error('Load aborted');
-          err.thumbnailLoadAborted = true;
-          reject(err);
-        });
-      };
-      if (signal) {
-        if (signal.aborted) {
-          abortLoad();
-          return;
-        }
-        signal.addEventListener('abort', abortLoad, { once: true });
-      }
-
-      const handleMessage = function(e) {
-        const data = e.data;
-        if (data.id !== jobId) return;
-
-        finish(() => {
-          if (!data.success) {
-            const errMsg = data.error || 'Unknown worker parse error';
-            console.error('Worker error:', errMsg, filePath);
-            if (tempFilePath) {
-              window.electron.deleteTempFile?.(tempFilePath).catch(err => console.error(err));
-            }
-            reject(new Error(errMsg));
-            return;
-          }
-
-          try {
-            const group = new THREE.Group();
-            const material = new THREE.MeshStandardMaterial({
-              color: getModelColor(),
-              metalness: 0.3,
-              roughness: 0.4
-            });
-
-            data.geometries.forEach(geoData => {
-              if (!geoData.position || geoData.position.length < 9) return;
-              const geometry = new THREE.BufferGeometry();
-              geometry.setAttribute('position', new THREE.BufferAttribute(geoData.position, 3));
-              if (!geometry.index && geoData.normal && typeof repairZeroFaceNormals === 'function') {
-                repairZeroFaceNormals(geoData.position, geoData.normal);
-              }
-              const normalsMissing = !geoData.normal
-                || geoData.normal.length < geoData.position.length
-                || (typeof normalsAreMissing === 'function' && normalsAreMissing(geoData.normal));
-              if (!normalsMissing) {
-                geometry.setAttribute('normal', new THREE.BufferAttribute(geoData.normal, 3));
-              } else {
-                geometry.computeVertexNormals();
-              }
-              if (geoData.uv && geoData.uv.length >= (geoData.position.length / 3) * 2) {
-                geometry.setAttribute('uv', new THREE.BufferAttribute(geoData.uv, 2));
-              }
-              if (geoData.index) geometry.setIndex(new THREE.BufferAttribute(geoData.index, 1));
-
-              const meshMaterial = (geoData.color && geoData.color.length >= 3)
-                ? new THREE.MeshStandardMaterial({
-                    color: new THREE.Color(geoData.color[0], geoData.color[1], geoData.color[2]),
-                    metalness: 0.3,
-                    roughness: 0.4
-                  })
-                : material;
-              const mesh = new THREE.Mesh(geometry, meshMaterial);
-              if (geoData.matrix) {
-                mesh.applyMatrix4(new THREE.Matrix4().fromArray(geoData.matrix));
-              }
-              group.add(mesh);
-            });
-
-            if (group.children.length === 0) {
-              if (tempFilePath) {
-                window.electron.deleteTempFile?.(tempFilePath).catch(err => console.error(err));
-              }
-              reject(new Error('Model contains no drawable mesh geometry'));
-              return;
-            }
-
-            if (isRenderable3dExtension(fileExtension)) {
-              group.rotation.x = -Math.PI / 2;
-            }
-
-            resolve(group);
-          } catch (err) {
-            console.error('loadModel: Error processing geometries from worker:', err);
-            if (tempFilePath) {
-              window.electron.deleteTempFile?.(tempFilePath).catch(err2 => console.error(err2));
-            }
-            reject(err);
-          }
-        });
-      };
-
-      if (reuseWorker) {
-        stepParseJobHandlers.set(jobId, handleMessage);
-      } else {
-        worker.onmessage = handleMessage;
-        worker.onerror = function(error) {
-          console.error('Worker failed:', error.message, filePath);
-          finish(() => {
-            if (tempFilePath) {
-              window.electron.deleteTempFile?.(tempFilePath).catch(err => console.error(err));
-            }
-            reject(error);
-          });
-        };
-      }
-
-      const payload = {
-        id: jobId,
-        fileExtension,
-        url: encodedFilePath,
-        arrayBuffer: modelArrayBuffer || undefined,
-        extraBuffers: stepExtraBuffers.length ? stepExtraBuffers : undefined,
-        ignoreStlHeader: !!(options && options.ignoreStlHeader)
-      };
-      const transfer = [];
-      if (modelArrayBuffer && modelArrayBuffer instanceof ArrayBuffer) transfer.push(modelArrayBuffer);
-      stepExtraBuffers.forEach((buf) => {
-        if (buf instanceof ArrayBuffer) transfer.push(buf);
-      });
-      if (transfer.length) {
-        worker.postMessage(payload, transfer);
-      } else {
-        worker.postMessage(payload);
-      }
-    }).finally(() => {
-      const endTime = Date.now();
-      console.log(`[DEBUG] loadModel: Finished loading ${filePath}. Took ${endTime - startTime}ms.`);
-    });
-  } catch (error) {
-    if (!isThumbnailLoadTimeout(error)) {
-      console.error('loadModel error:', error);
-    }
-    throw error;
-  }
+  if (group.children.length === 0) throw new Error('Model contains no drawable mesh geometry');
+  group.rotation.x = -Math.PI / 2;
+  return group;
 }
 
 // Make loadModel available globally
@@ -3247,10 +2912,12 @@ function normalizePathForComparison(path) {
   if (!path) return '';
   // Decode URL encoding if present
   let normalized = path;
-  try {
-    normalized = decodeURIComponent(normalized);
-  } catch (e) {
-    // If decoding fails, use original path
+  if (normalized.includes('%')) {
+    try {
+      normalized = decodeURIComponent(normalized);
+    } catch (e) {
+      // If decoding fails, use original path
+    }
   }
   // Normalize path separators (both forward and back slashes)
   normalized = normalized.replace(/\\/g, '/');
@@ -3391,13 +3058,19 @@ function getDirectoryDisplayLabel(filePath) {
   return getParentDirectoryFullPath(filePath);
 }
 
+// Progressive pages share model objects. A move or a newly assigned id must
+// invalidate its key, and releasing a page must also release its cached paths.
+const gridModelKeys = new WeakMap();
+
 /** Stable identity for grid rows: same file path = one row (handles duplicate DB ids). */
 function getGridModelDedupeKey(model) {
   if (!model) return '';
+  const cached = gridModelKeys.get(model);
+  if (cached && cached.filePath === model.filePath && cached.id === model.id) return cached.key;
   const pathNorm = normalizePathForComparison(model.filePath || '');
-  if (pathNorm) return `p:${pathNorm}`;
-  if (model.id != null && model.id !== '') return `id:${model.id}`;
-  return '';
+  const key = pathNorm ? `p:${pathNorm}` : model.id != null && model.id !== '' ? `id:${model.id}` : '';
+  gridModelKeys.set(model, { filePath: model.filePath, id: model.id, key });
+  return key;
 }
 
 /** One row per filesystem / zip entry — duplicate DB rows share the same normalized path. */
@@ -3412,20 +3085,20 @@ function dedupeModelsForVirtualGrid(models) {
       out.push(model);
       continue;
     }
-    if (!seen.has(key)) {
-      seen.set(key, model);
+    const index = seen.get(key);
+    if (index === undefined) {
+      seen.set(key, out.length);
       out.push(model);
       continue;
     }
-    const keeper = seen.get(key);
+    const keeper = out[index];
     const keepHasId = keeper && keeper.id != null && keeper.id !== '';
     const candHasId = model.id != null && model.id !== '';
     if (!keepHasId && candHasId) {
-      const idx = out.indexOf(keeper);
-      if (idx !== -1) out[idx] = model;
-      seen.set(key, model);
+      out[index] = model;
     }
   }
+  window.gridRefresh.rememberPathIndex(out, seen);
   return out;
 }
 
@@ -6615,9 +6288,7 @@ function replaceVisibleGridModel(filePath, normalizedPath, updatedModel) {
   if (!fileItem) return false;
   unregisterFileItemElement(fileItem);
   if (container?.currentModels) {
-    const modelIndex = container.currentModels.findIndex(
-      (m) => normalizePathForComparison(m.filePath) === normalizedPath
-    );
+    const modelIndex = window.gridRefresh.loadedModelIndex(container.currentModels, normalizedPath, normalizePathForComparison);
     if (modelIndex >= 0) container.currentModels[modelIndex] = { ...updatedModel };
   }
   fileItem.remove();
@@ -8664,6 +8335,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
     MAX_CONCURRENT_RENDERS = serverThumbnailSlots;
     MAX_CONCURRENT_RENDERS_BACKGROUND = 1;
+    RENDER_DELAY = 200;
     maxContextReuseCount = glBackend === 'nvidia' ? 60 : 40;
     const memMb = gpuInfo && gpuInfo.memoryBytes
       ? Math.round(gpuInfo.memoryBytes / (1024 * 1024))
@@ -16401,6 +16073,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       
       container.appendChild(item);
     });
+    processRenderQueue();
   }
 
 
@@ -16755,6 +16428,8 @@ async function toggleModelSelection(fileElement, filePath) {
 // NOTE: loadModel function is defined earlier in the file (around line 2840)
 // This duplicate has been removed to use the enhanced version that checks for embedded images
 
+// printsilo-pictures wraps this function to crop via scene.onBeforeRender.
+// Keep the full signature. Each caller draws once after positioning the camera.
 function fitCameraToObject(camera, object, scene, renderer) {
   // Orient first, then measure — otherwise large flat STLs (e.g. 400×420×4 plates)
   // get framed for the wrong bbox and often land past the camera far plane.
@@ -16762,7 +16437,6 @@ function fitCameraToObject(camera, object, scene, renderer) {
   object.updateMatrixWorld(true);
 
   const boundingBox = new THREE.Box3().setFromObject(object);
-  const size = boundingBox.getSize(new THREE.Vector3());
   const center = boundingBox.getCenter(new THREE.Vector3());
 
   if (Number.isFinite(center.x) && Number.isFinite(center.y) && Number.isFinite(center.z)) {
@@ -16790,8 +16464,6 @@ function fitCameraToObject(camera, object, scene, renderer) {
 
   camera.position.set(cameraZ, cameraZ, cameraZ);
   camera.lookAt(0, 0, 0);
-
-  renderer.render(scene, camera);
 }
 
 /** True when a thumbnail data-URL is effectively empty (transparent / clipped render). */
@@ -17187,9 +16859,7 @@ async function scanAndRenderDirectory(directoryPath, background = false, isStlHo
                                 const container = document.querySelector('.file-grid');
                                 if (container && container.currentModels) {
                                   // Update the model in the array
-                                  const modelIndex = container.currentModels.findIndex(m => 
-                                    normalizePathForComparison(m.filePath) === normalizedPath
-                                  );
+                                  const modelIndex = window.gridRefresh.loadedModelIndex(container.currentModels, normalizedPath, normalizePathForComparison);
                                   if (modelIndex >= 0) {
                                     container.currentModels[modelIndex] = updatedModel;
                                     // Remove the item so it gets recreated with navigation
@@ -17441,7 +17111,7 @@ async function displayModels(files) {
     syncSelectionWithFilteredModels(files);
   }
   const gridFiles = dedupeModelsForVirtualGrid(files || []);
-  renderVirtualGrid(gridFiles);
+  renderVirtualGrid(gridFiles, { deduplicated: true });
   if (shouldSyncSelectionWithFilteredList()) {
     syncSelectionWithFilteredModels(files);
   }
@@ -17518,7 +17188,7 @@ async function renderFiles(files, skipThumbnail = false, viewEntireLibrary = fal
 
   // Use the new virtual grid implementation for better performance
   const gridFiles = dedupeModelsForVirtualGrid(files || []);
-  renderVirtualGrid(gridFiles);
+  renderVirtualGrid(gridFiles, { deduplicated: true });
 
   // Run again after the grid exists: path/name resolution and DOM can differ; catches stale selection UI
   if (shouldSyncSelectionWithFilteredList()) {
@@ -18048,17 +17718,27 @@ function resetSharedThumbnailRenderer() {
   contextUseCount = 0;
 }
 
+// Keep the cell's original image, menu and event handlers. Detached batch
+// containers have no such controls and need an image of their own.
+function showRenderedThumbnail(container, source) {
+  const image = container.classList.contains('thumbnail-container') && container.querySelector('img');
+  if (image) {
+    if (image.src !== source) image.src = source;
+    return;
+  }
+  const img = document.createElement('img');
+  img.src = source;
+  img.style.width = '250px';
+  img.style.height = '250px';
+  container.replaceChildren(img);
+}
+
 async function renderModelToPNG(filePath, container, existingThumbnail, options = {}) {
   const retainDetached = !!(options && options.retainDetached);
   const startTime = Date.now();
   console.log(`[DEBUG] renderModelToPNG: Start rendering ${filePath}`);
   if (existingThumbnail) {
-    const img = document.createElement('img');
-    img.src = existingThumbnail;
-    img.style.width = '250px';
-    img.style.height = '250px';
-    container.innerHTML = '';
-    container.appendChild(img);
+    showRenderedThumbnail(container, existingThumbnail);
     return existingThumbnail;
   }
 
@@ -18084,6 +17764,7 @@ async function renderModelToPNG(filePath, container, existingThumbnail, options 
     fileExtension = filePath.split('.').pop().toLowerCase();
   }
   
+  let checkedEmbeddedImages = false;
   if (isEmbeddedImagePreviewExt(fileExtension)) {
     try {
       // Scroll hydrate only needs a few top-scoring plate/cover images.
@@ -18093,6 +17774,7 @@ async function renderModelToPNG(filePath, container, existingThumbnail, options 
         fileExtension,
         fileExtension === '3mf' ? { maxImages: 3, quiet: true } : { quiet: true }
       );
+      checkedEmbeddedImages = true;
       // Cell scrolled away while we extracted — abandon (will re-queue if it returns).
       // Scan/batch jobs use a detached dummy container on purpose (retainDetached).
       if (container && !container.isConnected && !retainDetached) {
@@ -18148,9 +17830,7 @@ async function renderModelToPNG(filePath, container, existingThumbnail, options 
                             const container = document.querySelector('.file-grid');
                             if (container && container.currentModels) {
                               // Update the model in the array
-                              const modelIndex = container.currentModels.findIndex(m => 
-                                normalizePathForComparison(m.filePath) === normalizedPath
-                              );
+                              const modelIndex = window.gridRefresh.loadedModelIndex(container.currentModels, normalizedPath, normalizePathForComparison);
                               if (modelIndex >= 0) {
                                 container.currentModels[modelIndex] = updatedModel;
                                 // Remove the item so it gets recreated
@@ -18178,14 +17858,8 @@ async function renderModelToPNG(filePath, container, existingThumbnail, options 
           console.error('Error adding multiple thumbnails:', error);
         }
         // Use first image for display
-        const firstImage = images[0];
-        const img = document.createElement('img');
-        img.src = firstImage;
-        img.style.width = '250px';
-        img.style.height = '250px';
-        container.innerHTML = '';
-        container.appendChild(img);
-        return firstImage;
+        showRenderedThumbnail(container, images[0]);
+        return images[0];
       }
     } catch (imageError) {
       console.error('Error checking for embedded image:', imageError);
@@ -18264,7 +17938,8 @@ async function renderModelToPNG(filePath, container, existingThumbnail, options 
   }
 
   try {
-    renderer.setSize(250, 250);
+    // getSharedRenderer creates a fixed 250×250 canvas. Resizing it for
+    // every job would reset the drawing buffer, even for the same size.
     scene = new THREE.Scene();
     // Match preview.js far plane — large plates (400mm+) put the camera well past 1000.
     camera = new THREE.PerspectiveCamera(45, 1, 0.1, 10000);
@@ -18347,6 +18022,7 @@ async function renderModelToPNG(filePath, container, existingThumbnail, options 
     try {
       const loadPromise = loadModelFunc(filePath, {
         signal: abortController ? abortController.signal : undefined,
+        checkedEmbeddedImages,
         ignoreStlHeader: !!(options && options.ignoreStlHeader)
       });
       // The timeout can win the race while loadModel rejects later. Observe that
@@ -18401,13 +18077,7 @@ async function renderModelToPNG(filePath, container, existingThumbnail, options 
       imgData = renderer.domElement.toDataURL('image/png');
     }
 
-    const img = document.createElement('img');
-    img.src = imgData;
-    img.style.width = '250px';
-    img.style.height = '250px';
-    container.innerHTML = '';
-    container.appendChild(img);
-
+    showRenderedThumbnail(container, imgData);
     return imgData;
 
   } catch (error) {
@@ -24058,6 +23728,8 @@ function createModelItem(model, viewMode = null, thumbPriority = THUMB_PRIORITY_
     } else if (!pendingThumbnails.has(model.filePath)) {
       pendingThumbnails.add(model.filePath);
 
+      // Both grid renderers drain the queue after mounting their cells.
+      // Starting here would prune this tile while it is still detached.
       enqueueRenderTask({
         filePath: model.filePath,
         container: thumbnailContainer,
@@ -24128,71 +23800,17 @@ function createModelItem(model, viewMode = null, thumbPriority = THUMB_PRIORITY_
             await window.electron.saveThumbnail(model.filePath, thumbnail);
           }
 
-          // Try to update any visible instances of this file in the DOM
-          try {
-            // Find the file item by iterating through all file items
-            // This avoids CSS escaping issues with special characters in file paths
-            const allFileItems = document.querySelectorAll('.file-item');
-            let fileItem = null;
-            const normalizedModelPath = normalizePathForComparison(model.filePath);
-            for (const item of allFileItems) {
-              const itemPath = item.getAttribute('data-filepath') || item.dataset.filepath;
-              const normalizedItemPath = normalizePathForComparison(itemPath);
-              if (normalizedItemPath === normalizedModelPath) {
-                fileItem = item;
-                break;
-              }
-            }
-            
-            if (fileItem) {
-              // Force a refresh of the entire item to ensure all styling and event listeners are reapplied
-              const itemIndex = parseInt(fileItem.dataset.index || '-1');
-              const itemParent = fileItem.parentNode;
-              
-              if (itemParent && itemIndex >= 0) {
-                // Get the item's current position
-                const itemPosition = {
-                  top: fileItem.style.top,
-                  left: fileItem.style.left,
-                  width: fileItem.style.width
-                };
-                
-                // Preserve virtual-grid and grouped-highlight state before replacing the node.
-                const preservedLayoutKey = fileItem.dataset.layoutKey || '';
-                const preservedParentGroupKey = fileItem.dataset.parentGroupKey || '';
-                const preserveGroupedClasses = [
-                  'parent-model-group-child',
-                  'parent-model-group-child-start',
-                  'parent-model-group-child-middle',
-                  'parent-model-group-child-end',
-                  'parent-model-group-child-single'
-                ];
-                const groupedClassesToRestore = preserveGroupedClasses.filter(cls => fileItem.classList.contains(cls));
-
-                // Remove the old item
-                fileItem.remove();
-                
-                // Create a new item with the updated thumbnail
-                const newItem = createModelItem(model, currentGridView);
-                newItem.dataset.index = itemIndex;
-                if (preservedLayoutKey) newItem.dataset.layoutKey = preservedLayoutKey;
-                if (preservedParentGroupKey) newItem.dataset.parentGroupKey = preservedParentGroupKey;
-                groupedClassesToRestore.forEach(cls => newItem.classList.add(cls));
-                newItem.style.position = 'absolute';
-                newItem.style.top = itemPosition.top;
-                newItem.style.left = itemPosition.left;
-                newItem.style.width = itemPosition.width;
-                if (fileItem.style.height) newItem.style.height = fileItem.style.height;
-                if (fileItem.style.minHeight) newItem.style.minHeight = fileItem.style.minHeight;
-                if (fileItem.style.maxHeight) newItem.style.maxHeight = fileItem.style.maxHeight;
-                newItem.style.pointerEvents = 'auto';
-                
-                // Add the new item to the DOM
-                itemParent.appendChild(newItem);
-              }
-            }
-          } catch (e) {
-            console.error('Error refreshing item after thumbnail generation:', e);
+          // The card can have been recycled during the database round trip.
+          // Update just the live image so focus, selection and the virtual grid's
+          // element index all keep pointing at the same node.
+          const live = item.isConnected
+            ? thumbnailContainer
+            : findFileItemElement(model.filePath)?.querySelector('.thumbnail-container');
+          if (!live?.isConnected || live.closest('.thumbnail-wrapper')) return;
+          const primary = existingMulti[0] || existingSingle || thumbnail;
+          showRenderedThumbnail(live, primary);
+          if (existingMulti.length > 1) {
+            upgradeGridItemToThumbnailCarousel(live, model, existingMulti, thumbSize, parseThumbnails);
           }
         },
         reject: (error) => {
@@ -24203,9 +23821,6 @@ function createModelItem(model, viewMode = null, thumbPriority = THUMB_PRIORITY_
           console.error(`Failed to generate thumbnail for ${model.filePath}`, error);
         }
       });
-
-      // Trigger queue processing
-      processRenderQueue();
     } else {
       // Already pending — point the queued job at this cell (DOM may have been recycled).
       const queued = findQueuedThumbnailTask(model.filePath);
@@ -25415,8 +25030,8 @@ function buildGroupedDisplayRecords(records, options) {
     }
 
     const groupLabel = getGroupLabelFromModel(record.model);
-    const groupKeyRaw = getGroupKeyFromModel(record.model);
-    if (!groupLabel || !groupKeyRaw) {
+    const groupKeyRaw = groupLabel && getGroupKeyFromModel(record.model);
+    if (!groupKeyRaw) {
       groupedRecords.push(record);
       return;
     }
@@ -25447,6 +25062,7 @@ function buildGroupedDisplayRecords(records, options) {
     }
   });
 
+  if (!recordIndexByGroupKey.size) return records;
   const flattened = [];
   groupedRecords.forEach(record => {
     // Groups built by an earlier pass (bundles before parent models) already carry their
@@ -25485,25 +25101,12 @@ function buildGroupedDisplayRecords(records, options) {
 }
 
 function buildParentModelDisplayRecords(models) {
-  const records = [];
-  const seenModelKeys = new Set();
-
-  (models || []).forEach((model, index) => {
-    let dedupeKey = getGridModelDedupeKey(model);
-    if (!dedupeKey) dedupeKey = `__row__:${index}`;
-    if (seenModelKeys.has(dedupeKey)) {
-      return;
-    }
-    seenModelKeys.add(dedupeKey);
-
-    const modelRenderKey = getModelRenderKey(model);
-
-    records.push({
-      type: 'model',
-      key: `model:${modelRenderKey}`,
-      model
-    });
-  });
+  // renderVirtualGrid has already resolved duplicate paths and preferred rows with IDs.
+  const records = models.map(model => ({
+    type: 'model',
+    key: `model:${getModelRenderKey(model)}`,
+    model
+  }));
 
   const bundleGroupedRecords = buildGroupedDisplayRecords(records, {
     groupKind: 'bundle',
@@ -26725,7 +26328,7 @@ function createVirtualGridShell(model, view, rowHeight) {
 }
 
 // Virtual grid function—renders only items visible in the scroll window.
-function renderVirtualGrid(models) {
+function renderVirtualGrid(models, { deduplicated = false } = {}) {
   const container = document.querySelector('.file-grid');
   if (!container) return;
 
@@ -26745,7 +26348,7 @@ function renderVirtualGrid(models) {
     container._focusSelectedOnPaint = false;
   }
 
-  models = dedupeModelsForVirtualGrid(models || []);
+  if (!deduplicated) models = dedupeModelsForVirtualGrid(models || []);
   const expandSizeBefore = parentModelExpandedGroups.size + zipArchiveExpandedGroups.size + bundleExpandedGroups.size;
   pruneBundleExpandedGroups(models);
   pruneParentModelExpandedGroups(models);
@@ -26796,22 +26399,10 @@ function renderVirtualGrid(models) {
     window.modelFieldAnalysis = analyzeModelFields(models);
   }
 
-  let modelsSetChanged;
-  let orderChanged;
-  if (progressiveAppend) {
-    modelsSetChanged = false;
-    orderChanged = false;
-  } else {
-    const currentModelIds = currentModels.map(m => m.id || m.filePath).sort();
-    const newModelIds = models.map(m => m.id || m.filePath).sort();
-    modelsSetChanged = JSON.stringify(currentModelIds) !== JSON.stringify(newModelIds);
-    const currentModelIdsOrdered = currentModels.map(m => m.id || m.filePath);
-    const newModelIdsOrdered = models.map(m => m.id || m.filePath);
-    orderChanged = JSON.stringify(currentModelIdsOrdered) !== JSON.stringify(newModelIdsOrdered);
-  }
-
-  // Models changed if either the set changed or the order changed (unless only appending to the list)
-  const modelsChanged = (modelsSetChanged || orderChanged) && !progressiveAppend;
+  // Comparing identities in order detects both replacements and reordering.
+  const modelsChanged = !progressiveAppend && (currentModels.length !== models.length ||
+    currentModels.some((model, index) =>
+      (model.id || model.filePath) !== (models[index].id || models[index].filePath)));
   
   // Only clear if models actually changed or the view structure does not match
   if (modelsChanged || viewStructureChanged) {
@@ -26916,34 +26507,18 @@ function renderVirtualGrid(models) {
   // 20px inset inside it. List rows carry their own inset and start under the header.
   let paddingVertical = currentGridView === 'list' ? 4 : 20;
   let paddingHorizontal = currentGridView === 'list' ? 0 : 20;
-  // Different gaps for different views - optimized for better visual spacing
-  let verticalGap, horizontalGap;
   const mobileList = currentGridView === 'list' ? mobileListMetrics() : null;
-  if (currentGridView === 'list') {
-    // Table rows sit flush; the hairline between them is the separator.
-    verticalGap = mobileList ? mobileList.gap : 0;
-    horizontalGap = 0;
-  } else if (currentGridView === 'preview') {
-    verticalGap = 2;
-    horizontalGap = 2;
-  } else {
-    // Detailed view: improved spacing for better visual hierarchy
-    verticalGap = 28; // Better vertical spacing between rows with slight bottom padding
-    horizontalGap = 20; // Consistent horizontal spacing
-  }
 
   const containerWidth = measuredLibraryGridWidth(container);
   const mobileDetailed = currentGridView === 'detailed' ? mobileDetailedMetrics(containerWidth) : null;
   if (mobileDetailed && mobileLibraryColumns()) {
     paddingVertical = 8;
     paddingHorizontal = mobileDetailed.pad;
-    verticalGap = mobileDetailed.gap;
-    horizontalGap = mobileDetailed.gap;
   }
   const previewAvailableW = containerWidth - paddingHorizontal * 2;
   let previewTilePx = null;
   if (currentGridView === 'preview') {
-    previewTilePx = computePreviewTilePxFromWidth(previewAvailableW, horizontalGap);
+    previewTilePx = computePreviewTilePxFromWidth(previewAvailableW, 2);
     container._previewTilePx = previewTilePx;
     container.style.setProperty('--preview-tile', `${previewTilePx}px`);
   } else {
@@ -26966,35 +26541,6 @@ function renderVirtualGrid(models) {
   const dimensions = viewDimensions[currentGridView] || viewDimensions['detailed'];
   const itemWidth = dimensions.itemWidth;   // fixed model width
   const itemHeight = dimensions.height;  // fixed model height
-  const itemHeightWithGap = itemHeight + verticalGap; // Total height including gap
-
-  // Calculate number of columns (at least 1), accounting for padding.
-  // Group headers are laid out after this because they span the full row.
-  let columns;
-  if (currentGridView === 'list') {
-    columns = 1;
-  } else if (currentGridView === 'preview') {
-    // Keep fixed column count by preview size; tile dimensions scale to fit width.
-    columns = previewColumnCount();
-  } else if (mobileDetailed && mobileLibraryColumns()) {
-    columns = mobileDetailed.cols;
-    container._centeredOffset = 0;
-    container._detailedItemWidth = null;
-  } else {
-    // For detailed view, calculate columns and center the grid
-    const availableWidth = containerWidth - (paddingHorizontal * 2);
-    columns = detailedColumnsForWidth(availableWidth, itemWidth);
-    
-    // Stretch cards so the columns fill the width, like the preview wall.
-    container._centeredOffset = 0;
-    container._detailedItemWidth = currentGridView === 'detailed'
-      ? detailedStretchedItemWidth(availableWidth, columns, horizontalGap)
-      : null;
-  }
-
-  const displayRecords = buildParentModelDisplayRecords(models);
-  const initialLayout = buildParentModelLayoutRows(displayRecords, columns, currentGridView, itemHeight, paddingVertical, verticalGap);
-  container.currentDisplayRecords = displayRecords;
 
   // Create a spacer element of full height to allow scrolling
   if (!spacer) {
@@ -27005,8 +26551,7 @@ function renderVirtualGrid(models) {
     container.appendChild(spacer);
   }
   spacer.style.overflowAnchor = 'none';
-  // Calculate total height including variable-height group rows.
-  spacer.style.height = initialLayout.totalHeight + 'px';
+  // renderVisibleItems sets the height from the same layout it paints.
   
   // Position spacer below header for list view
   if (currentGridView === 'list' && spacer) {
@@ -27204,10 +26749,10 @@ function renderVirtualGrid(models) {
         const travel = scrollTop - overscanAnchor;
         const aheadPx = viewportSpan * (travel >= 0 ? 2 : 1);
         const behindPx = viewportSpan * (travel < 0 ? 2 : 1);
-        const visibleRows = layout.rows.filter(row => {
-          return row.bottom >= scrollTop - behindPx && row.top <= scrollTop + containerHeight + aheadPx;
-        });
-        const viewportRowList = layout.rows.filter(row => {
+        const visibleRows = window.gridRefresh.rowsInRange(
+          layout.rows, scrollTop - behindPx, scrollTop + containerHeight + aheadPx
+        );
+        const viewportRowList = visibleRows.filter(row => {
           return row.bottom >= scrollTop && row.top <= scrollTop + containerHeight;
         });
         const viewportKeySet = new Set();
@@ -27569,13 +27114,11 @@ function renderVirtualGrid(models) {
   container.virtualScrollHandler = throttledScrollHandler;
   container.addEventListener('scroll', throttledScrollHandler, { passive: true });
 
-  // Throttled resize handler. Clear the timeout id before painting so a
-  // resize that arrives mid-paint is not dropped. Drop the layout cache so
-  // preview tile size and detailed columns are rebuilt for the new width.
+  // ResizeObserver also fires after attachment. Let renderVisibleItems
+  // check the measured geometry before discarding a freshly built layout.
   let resizeTimeout = null;
   function throttledResizeHandler() {
     container._virtualCover = null;
-    container._virtualLayoutCache = null;
     if (resizeTimeout) {
       cancelAnimationFrame(resizeTimeout);
     }

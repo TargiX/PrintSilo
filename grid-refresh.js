@@ -17,14 +17,50 @@
     return !!(preserveScroll && !pageComplete && modelsLength < shownCount);
   }
 
+  // The grid regroups the complete prefix on every paint. Double the prefix
+  // between paints, but keep slow connections and scrolling responsive.
+  function shouldPaintPage(rendered, loaded, done, elapsed, grid) {
+    if (done || loaded >= 2 * rendered || elapsed >= 750) return true;
+    return !!(grid && grid.clientHeight > 0 && grid.scrollTop + 2 * grid.clientHeight >= grid.scrollHeight);
+  }
+
+  // Rows are non-overlapping and sorted, including variable-height group rows.
+  function rowsInRange(rows, top, bottom) {
+    let lo = 0;
+    let hi = rows.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (rows[mid].bottom < top) lo = mid + 1;
+      else hi = mid;
+    }
+    let end = lo;
+    while (end < rows.length && rows[end].top <= bottom) end++;
+    return rows.slice(lo, end);
+  }
+
+  // Reuse the path -> row map built while deduplicating each grid snapshot.
+  // A card may be replaced or removed in place before the next snapshot.
+  const pathIndexes = new WeakMap();
+
+  function rememberPathIndex(models, index) {
+    pathIndexes.set(models, { length: models.length, index });
+  }
+
+  function loadedModelIndex(models, normalizedPath, normalizePath) {
+    if (!Array.isArray(models) || !normalizedPath || typeof normalizePath !== 'function') return -1;
+    const entry = pathIndexes.get(models);
+    if (entry && entry.length === models.length) {
+      const i = entry.index.get('p:' + normalizedPath);
+      if (models[i] && normalizePath(models[i].filePath) === normalizedPath) return i;
+    }
+    return models.findIndex(model => model && normalizePath(model.filePath) === normalizedPath);
+  }
+
   // Off-screen virtual-grid rows share this object with the layout cache.
   function patchLoadedModel(currentModels, normalizedPath, updatedModel, normalizePath) {
-    if (!Array.isArray(currentModels) || typeof normalizePath !== 'function') return false;
-    const loadedModel = currentModels.find(function (model) {
-      return model && normalizePath(model.filePath) === normalizedPath;
-    });
-    if (!loadedModel) return false;
-    Object.assign(loadedModel, updatedModel);
+    const i = loadedModelIndex(currentModels, normalizedPath, normalizePath);
+    if (i < 0) return false;
+    Object.assign(currentModels[i], updatedModel);
     return true;
   }
 
@@ -235,6 +271,10 @@
   return {
     THUMBNAIL_REFRESH_COALESCE_MS: THUMBNAIL_REFRESH_COALESCE_MS,
     shouldHoldProgressiveRender: shouldHoldProgressiveRender,
+    shouldPaintPage,
+    rowsInRange,
+    rememberPathIndex,
+    loadedModelIndex,
     shouldFocusSelectionOnViewSwitch: shouldFocusSelectionOnViewSwitch,
     libraryGridWidth: libraryGridWidth,
     previewTilePx: previewTilePx,

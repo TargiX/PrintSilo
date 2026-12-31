@@ -626,31 +626,27 @@
     return colored;
   }
 
-  async function loadObject(filePath) {
+  async function loadObject(filePath, signal) {
     const ext = extOf(filePath);
     if (ext === 'stl') {
-      const buffer = await window.loadLibraryFileBuffer(filePath);
-      const geometry = new THREE.STLLoader().parse(buffer);
-      geometry.computeVertexNormals();
+      const geometry = await window.loadPreviewStlGeometry(filePath, signal);
       return new THREE.Mesh(geometry, material());
     }
     if (ext === '3mf') {
-      const json = await window.electron.parse3MFPreview(filePath, `ps3d_${Date.now()}`);
-      if (!json) throw new Error('Could not read this 3MF');
-      for (const g of json.geometries || []) {
-        const data = g && g.data;
-        if (!data) continue;
-        for (const attr of Object.values(data.attributes || {})) {
-          if (attr && attr.array != null && !Array.isArray(attr.array)) attr.array = Object.values(attr.array);
-        }
-        if (data.index && data.index.array != null && !Array.isArray(data.index.array)) data.index.array = Object.values(data.index.array);
+      const id = `ps3d_${Date.now()}_${token}`;
+      const cancel = () => window.electron.cancel3MFPreview?.(id);
+      signal.addEventListener('abort', cancel, { once: true });
+      try {
+        const json = await window.electron.parse3MFPreview(filePath, id);
+        signal.throwIfAborted();
+        if (!json) throw new Error('Could not read this 3MF');
+        return window.createPreview3mfObject(json);
+      } finally {
+        signal.removeEventListener('abort', cancel);
       }
-      const object = new THREE.ObjectLoader().parse(json);
-      if (typeof window.linearizeFilamentColors === 'function') window.linearizeFilamentColors(object);
-      return object;
     }
     if (typeof window.loadModel !== 'function') throw new Error('3D loader is not available');
-    const object = await window.loadModel(filePath);
+    const object = await window.loadModel(filePath, { signal, interactive: true });
     if (!object) throw new Error(`Could not read this ${ext.toUpperCase()}`);
     return object;
   }
@@ -696,6 +692,11 @@
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    requestDraw();
+  }
+
+  function requestDraw() {
+    if (active && model && !frame) frame = requestAnimationFrame(loop);
   }
 
   function loop() {
@@ -705,15 +706,21 @@
     if (!active.container.isConnected) { close(); return; }
     controls && controls.update();
     renderer.render(scene, camera);
-    frame = requestAnimationFrame(loop);
+    if (controls?.autoRotate) requestDraw();
   }
 
   function close() {
     if (!active) return;
     token += 1;
+    active.controller.abort();
+    active.observer.disconnect();
     cancelAnimationFrame(frame);
     frame = 0;
-    if (controls) { controls.dispose(); controls = null; }
+    if (controls) {
+      controls.removeEventListener('change', requestDraw);
+      controls.dispose();
+      controls = null;
+    }
     disposeModel();
     active.overlay.remove();
     active.container.classList.remove('ps-quick3d-on');
@@ -749,12 +756,20 @@
     overlay.prepend(renderer.domElement);
     container.appendChild(overlay);
     container.classList.add('ps-quick3d-on');
-    active = { card, container, overlay, filePath };
+    const controller = new AbortController();
+    // Virtualization can recycle the card while its camera is at rest.
+    const observer = new MutationObserver(() => {
+      if (active?.overlay === overlay && (!overlay.isConnected || filePathOf(card) !== filePath)) close();
+    });
+    observer.observe(card.closest('.file-grid') || card, {
+      childList: true, subtree: true, attributes: true, attributeFilter: ['data-filepath']
+    });
+    active = { card, container, overlay, filePath, controller, observer };
     resize();
     renderer.clear();
 
     try {
-      const object = await loadObject(filePath);
+      const object = await loadObject(filePath, controller.signal);
       if (myToken !== token) return;
       model = object;
       scene.add(model);
@@ -765,12 +780,14 @@
       controls.screenSpacePanning = true;
       controls.autoRotate = true;
       controls.autoRotateSpeed = 1.6;
+      controls.addEventListener('change', requestDraw);
       // A slow turn shows it is live; the first touch hands control to the mouse.
-      renderer.domElement.addEventListener('pointerdown', () => { if (controls) controls.autoRotate = false; }, { once: true });
-      renderer.domElement.addEventListener('wheel', () => { if (controls) controls.autoRotate = false; }, { once: true, passive: true });
+      const stopRotation = () => { if (controls) controls.autoRotate = false; };
+      renderer.domElement.addEventListener('pointerdown', stopRotation, { once: true, signal: controller.signal });
+      renderer.domElement.addEventListener('wheel', stopRotation, { once: true, passive: true, signal: controller.signal });
       overlay.querySelector('.ps-quick3d-status').remove();
       overlay.classList.add('is-ready');
-      if (!frame) frame = requestAnimationFrame(loop);
+      requestDraw();
     } catch (error) {
       if (myToken !== token) return;
       const status = overlay.querySelector('.ps-quick3d-status');

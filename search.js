@@ -192,19 +192,25 @@ function searchSummaryOmitsNotes(filters) {
   return false;
 }
 
-// Optional overrides: { limit, offset } for progressive load when clearing filters (Server/Docker)
-async function getCombinedFilteredModels(overrides = {}) {
+// Use one sort/filter snapshot for the entire result, even if a new query is being typed.
+function libraryQuerySnapshot() {
   const sortSelect = document.getElementById("sort-select");
-  const sortOption = sortSelect ? sortSelect.value : "date-desc";
   const filters = getCurrentLibraryFilters();
-  filters.sortOption = sortOption;
+  filters.sortOption = sortSelect ? sortSelect.value : "date-desc";
+  return filters;
+}
 
-  if (libraryFiltersAreActive(filters) && window.viewingEntireLibrary) {
+async function getCombinedFilteredModels(overrides = {}, query = libraryQuerySnapshot()) {
+  const filters = { ...query };
+  if (window.viewingEntireLibrary && libraryFiltersAreActive(filters)) {
     window.viewingEntireLibrary = false;
     console.log("Reset viewingEntireLibrary flag due to active filters");
   }
 
-  if (overrides.limit != null) filters.limit = overrides.limit;
+  if (overrides.limit != null) {
+    filters.limit = overrides.limit;
+    filters.progressive = true;
+  }
   if (overrides.offset != null) filters.offset = overrides.offset;
 
   try {
@@ -294,6 +300,7 @@ async function performCombinedSearch(options) {
   const shownCount = scrollGrid && Array.isArray(scrollGrid.currentModels) ? scrollGrid.currentModels.length : 0;
   let scrollRestored = !scrollGrid;
   let renderedCount = 0;
+  let lastPaint = 0;
   const holdProgressivePage = window.gridRefresh && window.gridRefresh.shouldHoldProgressiveRender
     ? window.gridRefresh.shouldHoldProgressiveRender
     : function (keep, modelsLength, shown, pageComplete) {
@@ -303,7 +310,9 @@ async function performCombinedSearch(options) {
     if (myGeneration && searchGeneration !== myGeneration) return;
     if (holdProgressivePage(preserveScroll, models.length, shownCount, done)) return;
     await window.renderFiles(models);
+    if (searchGeneration !== myGeneration) return;
     renderedCount = models.length;
+    lastPaint = Date.now();
     if (!scrollRestored) {
       scrollRestored = true;
       if (scrollGrid.scrollTop !== savedScrollTop) scrollGrid.scrollTop = savedScrollTop;
@@ -328,7 +337,8 @@ async function performCombinedSearch(options) {
       window.dateAddedFilter = window._lastDateAddedFilter;
     }
 
-    const filtersActive = libraryFiltersAreActive();
+    const query = libraryQuerySnapshot();
+    const filtersActive = libraryFiltersAreActive(query);
 
     // When clearing filters (full library load), skip spinner so UI feels responsive
     if (filtersActive) {
@@ -342,9 +352,8 @@ async function performCombinedSearch(options) {
 
     // Filtered and unfiltered views both page in SQL. Tags/filaments are already in the WHERE clause.
     const PROGRESSIVE_INITIAL = 500;
-    const PROGRESSIVE_CHUNK = 1200;
 
-    const filteredModels = await getCombinedFilteredModels({ limit: PROGRESSIVE_INITIAL });
+    const filteredModels = await getCombinedFilteredModels({ limit: PROGRESSIVE_INITIAL }, query);
     if (searchGeneration !== myGeneration) return;
 
     if (filteredModels.length === 0) {
@@ -361,6 +370,7 @@ async function performCombinedSearch(options) {
         window.showLibraryEmptyState(!filtersOn);
       }
       await renderPage(filteredModels, true);
+      if (searchGeneration !== myGeneration) return;
       if (filtersActive) syncSelectionAfterFilteredLoad(filteredModels);
       return;
     }
@@ -380,24 +390,36 @@ async function performCombinedSearch(options) {
 
     (async () => {
       try {
-        let acc = filteredModels.slice();
+        // Larger local IPC batches amortize the round trip. Keep browser responses small.
+        const desktop = window.electron.isServerMode && !(await window.electron.isServerMode().catch(() => true));
+        if (searchGeneration !== myGeneration) return;
+        const chunkSize = desktop ? 2400 : 1200;
+        const acc = filteredModels.slice();
+        const grid = document.querySelector(".file-grid");
         let offset = acc.length;
         while (true) {
-          const chunk = await getCombinedFilteredModels({
-            limit: PROGRESSIVE_CHUNK,
-            offset
-          });
+          const chunk = await getCombinedFilteredModels({ limit: chunkSize, offset }, query);
           if (searchGeneration !== myGeneration) return;
           if (!chunk || chunk.length === 0) break;
-          acc = acc.concat(chunk);
+          acc.push(...chunk);
           offset += chunk.length;
-          updateFilterIndicator(acc.length);
-          await renderPage(acc, chunk.length < PROGRESSIVE_CHUNK);
-          if (chunk.length < PROGRESSIVE_CHUNK) break;
+          const done = chunk.length < chunkSize;
+          if (!holdProgressivePage(preserveScroll, acc.length, shownCount, done) &&
+              (!window.gridRefresh?.shouldPaintPage ||
+                window.gridRefresh.shouldPaintPage(renderedCount, acc.length, done, Date.now() - lastPaint, grid))) {
+            updateFilterIndicator(acc.length);
+            // Never mutate an array already used as the grid's layout cache key.
+            await renderPage(done ? acc : acc.slice(), done);
+          }
+          if (done || searchGeneration !== myGeneration) break;
           await yieldForProgressiveLibraryLoad();
         }
         if (searchGeneration !== myGeneration) return;
-        if (renderedCount !== acc.length) await renderPage(acc, true);
+        if (renderedCount !== acc.length) {
+          updateFilterIndicator(acc.length);
+          await renderPage(acc, true);
+        }
+        if (searchGeneration !== myGeneration) return;
         window._progressiveLibraryLoadActive = false;
         if (filtersActive) syncSelectionAfterFilteredLoad(acc);
       } catch (err) {

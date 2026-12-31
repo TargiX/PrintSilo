@@ -30,7 +30,11 @@ const FRAMES = 144;
   await open('Projects/Dino party.3mf', 1.12);
   const cdpClip = await box.boundingBox();
   for (let i = 0; i < FRAMES; i++) {
-    await p.evaluate((a) => new Promise((ok) => { window.PreviewSceneApi.turntable.rotation.y = a; requestAnimationFrame(() => requestAnimationFrame(ok)); }), Math.sin((i / FRAMES) * Math.PI * 2) * 0.62);
+    await p.evaluate((a) => new Promise((ok) => {
+      window.PreviewSceneApi.turntable.rotation.y = a;
+      window.PreviewSceneApi.requestRender?.();
+      requestAnimationFrame(() => requestAnimationFrame(ok));
+    }), Math.sin((i / FRAMES) * Math.PI * 2) * 0.62);
     await p.screenshot({ path: `${out}/fr/${String(i).padStart(3, '0')}.jpg`, type: 'jpeg', quality: 95, clip: cdpClip });
   }
   await b.close();

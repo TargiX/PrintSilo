@@ -80,7 +80,7 @@ function cleanTestArtifacts() {
  * Dismiss onboarding: welcome dialog (Get Started!) and quick start guide (Close).
  */
 async function dismissOnboarding(page) {
-  const getStarted = page.locator('button:has-text("Get Started!")');
+  const getStarted = page.locator('#dismiss-welcome');
   try {
     await getStarted.waitFor({ state: 'visible', timeout: 15000 });
     await getStarted.click({ force: true });

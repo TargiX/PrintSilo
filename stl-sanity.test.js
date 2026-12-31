@@ -2,7 +2,7 @@
 'use strict';
 
 const assert = require('assert');
-const { classifyStlBuffer, stlBufferIgnoringHeaderMismatch, normalsAreMissing, repairZeroFaceNormals } = require('./stl-sanity');
+const { classifyStlBuffer, stlBufferIgnoringHeaderMismatch, normalsAreMissing, repairZeroFaceNormals, prepareStlPreviewGeometry } = require('./stl-sanity');
 
 function test(name, fn) {
   try {
@@ -65,4 +65,30 @@ test('zero face normals are rebuilt from vertex winding', () => {
   assert.ok(Math.abs(normals[8] - 1) < 1e-6);
   assert.strictEqual(normals[10], 1);
   assert.strictEqual(normals[11], 0);
+});
+
+test('preview normals and bounds match Three exactly, including degenerate faces and tiny coordinates', () => {
+  const THREE = require('./vendor/three.min.js');
+  const positions = [
+    0, -0, 0, 1, 0, 0, 0, 1, 0,
+    2, 3, 4, 2, 3, 4, 2, 3, 4,
+    0, 0, 0, 1e-17, 1e-13, -1e-13, 0, 0, 1e-14
+  ];
+  for (let i = 0; i < 9 * 250; i++) positions.push(Math.sin(i * 2.1) * (i % 50));
+  const stl = new THREE.BufferGeometry();
+  stl.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  stl.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(positions.length).fill(7), 3));
+  for (const indexed of [false, true]) {
+    if (indexed) stl.setIndex([0, 1, 2, 1, 3, 4]);
+    const expected = stl.clone();
+    expected.computeVertexNormals();
+    expected.computeBoundingBox();
+    expected.computeBoundingSphere();
+    prepareStlPreviewGeometry(stl, THREE);
+    assert.deepStrictEqual(new Uint32Array(stl.attributes.normal.array.buffer),
+      new Uint32Array(expected.attributes.normal.array.buffer));
+    assert.deepStrictEqual(stl.boundingBox, expected.boundingBox);
+    assert.deepStrictEqual(stl.boundingSphere, expected.boundingSphere);
+    assert.deepStrictEqual(stl.attributes.position.array, expected.attributes.position.array);
+  }
 });

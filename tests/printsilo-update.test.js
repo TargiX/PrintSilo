@@ -12,6 +12,15 @@ const release = (tag, names, more = {}) => ({ tag_name: tag, prerelease: /-/.tes
 const MAC = ['latest-mac.yml', 'PrintSilo-universal.dmg', 'PrintSilo-universal-mac.zip'];
 const PC = ['latest.yml', 'PrintSilo-Setup.exe', 'latest-linux.yml', 'PrintSilo.AppImage', 'PrintSilo.deb'];
 
+test('development startup answers the sidebar without starting the updater', () => {
+  const handlers = new Map();
+  const updates = require('../printsilo-update');
+  updates.installMain({ app: { isPackaged: false }, ipcMain: { handle: (key, cb) => handlers.set(key, cb) } });
+  assert.deepStrictEqual([...handlers.keys()], ['printsilo-update-state']);
+  assert.strictEqual(handlers.get('printsilo-update-state')().can, false);
+  assert.strictEqual(updates.handles(), false);
+});
+
 test('versions: numbers count, a beta comes before its release', () => {
   const order = ['3.1.1', '3.1.2-beta.1', '3.1.2-beta.2', '3.1.2-beta.10', '3.1.2', '3.2.0', '10.0.0'];
   for (let i = 0; i < order.length; i++) {

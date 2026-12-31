@@ -4,30 +4,31 @@ const { version } = require('./package.json');
 // Track registered channels to prevent duplicates in hidden window
 const registeredChannels = new Set();
 
-// Check if we're in server mode (hidden window) - cache the result
+// --server is fixed for the lifetime of this window. Share the first
+// request with preview listeners, including callers arriving before it resolves.
 let isServerModeCached = null;
-let isServerModeCheckPending = false;
+let serverModeRequest = null;
+
+function getServerMode() {
+  if (!serverModeRequest) {
+    serverModeRequest = ipcRenderer.invoke('is-server-mode').then(mode => {
+      isServerModeCached = mode;
+      return mode;
+    }).catch(error => {
+      serverModeRequest = null;
+      throw error;
+    });
+  }
+  return serverModeRequest;
+}
 
 async function checkIsServerMode() {
-  if (isServerModeCached !== null) {
-    return isServerModeCached;
-  }
-  if (isServerModeCheckPending) {
-    // Wait for pending check
-    while (isServerModeCheckPending) {
-      await new Promise(resolve => setTimeout(resolve, 10));
-    }
-    return isServerModeCached;
-  }
-  isServerModeCheckPending = true;
   try {
-    isServerModeCached = await ipcRenderer.invoke('is-server-mode');
+    return await getServerMode();
   } catch (error) {
     console.error('[Preload] Error checking server mode:', error);
-    isServerModeCached = false; // Default to false (normal mode)
+    return false;
   }
-  isServerModeCheckPending = false;
-  return isServerModeCached;
 }
 
 // Wrap ipcRenderer.on to prevent preview-model listeners ONLY in server mode hidden window
@@ -56,7 +57,7 @@ ipcRenderer.on = function(channel, ...args) {
 };
 
 contextBridge.exposeInMainWorld('electron', {
-  isServerMode: () => ipcRenderer.invoke('is-server-mode'),
+  isServerMode: getServerMode,
   sendSupportLogs: (payload) => ipcRenderer.invoke('send-support-logs', payload || {}),
   // True only in the Electron hidden window while --server is active (not browser clients).
   isServerThumbnailWorker: () => checkIsServerMode(),

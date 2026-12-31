@@ -478,6 +478,7 @@
       a.scene.background = state.savedBackground;
       state.savedBackground = undefined;
     }
+    a?.requestRender?.();
     setCaption('');
   }
 
@@ -515,6 +516,7 @@
     }
     state.root.updateMatrixWorld(true);
     hideStudio();
+    a.requestRender?.();
   }
 
   /** Corners of everything on show, in world coordinates. */

@@ -167,7 +167,8 @@ function isDockerContainer() {
           require('fs').readFileSync('/proc/self/cgroup', 'utf8').includes('docker'));
 }
 
-const MAX_CONCURRENT_OPS = isDockerContainer() ? 100 : 50; // Higher concurrency in Docker
+const inDocker = isDockerContainer();
+const MAX_CONCURRENT_OPS = inDocker ? 100 : 50;
 
 /** Always scanned; main's getScanExtensions() merges these with settings-driven additional types. */
 const BASE_SCAN_EXTENSIONS = ['.stl', '.3mf'];
@@ -273,11 +274,17 @@ async function scanDirectory(directoryPath, maxFileSize, enableZipArchives = fal
   /** Every file-type dirent seen while walking the tree (matches legacy totalFiles meaning). */
   let traversedFileEntries = 0;
   const extSet = buildScanExtensionSet(scanExtensions);
-  const SCAN_FLUSH_BATCH = 400;
+  // This is a dedicated worker. For local SSDs, a stat here is cheaper than
+  // queuing each one in the shared I/O pool. Start shares in parallel mode
+  // and switch to it on slow mounts, including mapped network drives.
+  let directStats = !inDocker && !/^[\\/]{2}/.test(directoryPath);
+  let statMs = 0;
+  let statCount = 0;
+  let batchSize = directStats ? 1000 : 400;
 
   const flushDiscoveredFiles = (force = false) => {
-    while (files.length >= SCAN_FLUSH_BATCH || (force && files.length > 0)) {
-      const chunk = files.splice(0, Math.min(SCAN_FLUSH_BATCH, files.length));
+    while (files.length >= batchSize || (force && files.length > 0)) {
+      const chunk = files.splice(0, batchSize);
       parentPort.postMessage({ type: 'batch', files: chunk });
     }
   };
@@ -291,7 +298,7 @@ async function scanDirectory(directoryPath, maxFileSize, enableZipArchives = fal
   };
 
   // Throttle progress IPC: walking huge folders is sync; avoid flooding the main process.
-  const TRAVERSE_PROGRESS_INTERVAL = isDockerContainer() ? 2000 : 1000;
+  const TRAVERSE_PROGRESS_INTERVAL = inDocker ? 2000 : 1000;
 
   const reportTraversedFile = () => {
     traversedFileEntries++;
@@ -306,6 +313,8 @@ async function scanDirectory(directoryPath, maxFileSize, enableZipArchives = fal
   // Use a simple queue system
   const excludedDirs = compileExcludeDirs(excludeDirectories, directoryPath);
   const queue = [{ type: 'dir', path: directoryPath }];
+  let head = 0;
+  let incomplete = false;
   const seenDirs = new Set();
   let activeOps = 0;
 
@@ -315,7 +324,7 @@ async function scanDirectory(directoryPath, maxFileSize, enableZipArchives = fal
 
   const processNext = () => {
     // If no active ops and queue is empty, we are done
-    if (activeOps === 0 && queue.length === 0) {
+    if (activeOps === 0 && head === queue.length) {
       if (traversedFileEntries > 0) {
         parentPort.postMessage({
           type: 'progress',
@@ -323,13 +332,19 @@ async function scanDirectory(directoryPath, maxFileSize, enableZipArchives = fal
         });
       }
       flushDiscoveredFiles(true);
-      resolveDone({ files: [], totalFiles: traversedFileEntries, skippedDueToSize });
+      resolveDone({ files: [], totalFiles: traversedFileEntries, skippedDueToSize, incomplete });
       return;
     }
 
     // While we have capacity and items in queue, start processing
-    while (activeOps < MAX_CONCURRENT_OPS && queue.length > 0) {
-      const item = queue.shift();
+    // Preserve traversal order without shifting a directory's entire queue for every file.
+    if (head >= 4096 && head * 2 >= queue.length) {
+      queue.splice(0, head);
+      head = 0;
+    }
+    while (activeOps < MAX_CONCURRENT_OPS && head < queue.length) {
+      const item = queue[head];
+      queue[head++] = null;
       activeOps++;
 
       if (item.type === 'dir') {
@@ -377,6 +392,7 @@ async function scanDirectory(directoryPath, maxFileSize, enableZipArchives = fal
       }
     } catch (err) {
       // Root path is validated before the walk starts; nested failures stay soft-skip.
+      incomplete = true;
       console.error(`Skipping directory ${dirPath} due to error: ${err.message}`);
     }
   };
@@ -388,7 +404,21 @@ async function scanDirectory(directoryPath, maxFileSize, enableZipArchives = fal
 
       if (extSet.has(ext)) {
         // Only call stat() for valid 3D model files
-        const stats = await fs.promises.stat(filePath);
+        let stats;
+        if (directStats) {
+          const start = performance.now();
+          stats = fs.statSync(filePath);
+          statMs += performance.now() - start;
+          if (++statCount === 16 || statMs >= 2) {
+            if (statMs >= 2) {
+              directStats = false;
+              batchSize = 400;
+            }
+            statCount = statMs = 0;
+          }
+        } else {
+          stats = await fs.promises.stat(filePath);
+        }
         if (stats.size <= maxFileSize) {
           // Add file without hash calculation (calculate later if needed)
           files.push({
@@ -408,10 +438,12 @@ async function scanDirectory(directoryPath, maxFileSize, enableZipArchives = fal
         // ZIP files still need stat for size check
         const stats = await fs.promises.stat(filePath);
         if (stats.size <= maxFileSize) {
-          const zipScan = await scanZipFile(filePath, maxFileSize, extSet);
+          const zipScan = await scanZipFile(filePath, maxFileSize, extSet, stats.mtime);
           if (zipScan.files.length > 0) {
-            files.push(...zipScan.files);
-            flushDiscoveredFiles();
+            for (const file of zipScan.files) {
+              files.push(file);
+              if (files.length >= batchSize) flushDiscoveredFiles();
+            }
           }
           skippedDueToSize += zipScan.skippedDueToSize;
         } else {
@@ -420,6 +452,7 @@ async function scanDirectory(directoryPath, maxFileSize, enableZipArchives = fal
       }
       // For all other files, do nothing - no stat() call!
     } catch (error) {
+      incomplete = true;
       console.error(`Error processing file ${filePath}:`, error);
     }
   };
@@ -430,7 +463,7 @@ async function scanDirectory(directoryPath, maxFileSize, enableZipArchives = fal
   return donePromise;
 }
 
-  async function scanZipFile(zipPath, maxFileSize, extSet = new Set(['.stl', '.3mf'])) {
+async function scanZipFile(zipPath, maxFileSize, extSet, archiveMtime) {
     const files = [];
     let skippedDueToSize = 0;
   let zip = null;
@@ -454,7 +487,7 @@ async function scanDirectory(directoryPath, maxFileSize, enableZipArchives = fal
               filePath: filePath,
               fileName: entry.name,
               size: entry.size,
-              mtime: entry.time ? new Date(entry.time) : new Date(),
+              mtime: entry.time ? new Date(entry.time) : archiveMtime,
               hash: null, // Hash calculated on-demand for zip entries
               isZipArchive: true,
               zipEntryPath: entry.name,

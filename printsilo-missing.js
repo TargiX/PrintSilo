@@ -12,6 +12,7 @@
 'use strict';
 
 const fs = require('fs');
+const { runPool } = require('./printsilo-dedupe-core');
 
 const TABLE = 'missing_models';
 // The place of a model. Taken from the file that was found, all the rest from what was kept.
@@ -140,9 +141,17 @@ const isHash = (hash) => /^[0-9a-f]{32}$/i.test(hash || '');
 async function pair(lost, found, hashOf) {
   const pairs = [];
   const bySize = new Map();
-  for (const one of lost) if (one.size > 0) bySize.set(one.size, [...(bySize.get(one.size) || []), one]);
+  for (const one of lost) {
+    if (!(one.size > 0)) continue;
+    if (!bySize.has(one.size)) bySize.set(one.size, []);
+    bySize.get(one.size).push(one);
+  }
   const groups = new Map();
-  for (const one of found) if (bySize.has(one.size)) groups.set(one.size, [...(groups.get(one.size) || []), one]);
+  for (const one of found) {
+    if (!bySize.has(one.size)) continue;
+    if (!groups.has(one.size)) groups.set(one.size, []);
+    groups.get(one.size).push(one);
+  }
 
   for (const [size, files] of groups) {
     const olds = new Set(bySize.get(size));
@@ -180,15 +189,22 @@ async function pair(lost, found, hashOf) {
  * had. `fresh` are the paths it had not known, `gone` the ids of models it saw no file for.
  * Returns the paths that are new indeed.
  */
-async function afterScan(db, { fresh, gone = [], hashOf = async () => null }) {
+async function afterScan(db, { fresh, gone = [], seen, incomplete, hashOf = async () => null }) {
   ensureSchema(db);
   const result = { back: 0, moved: 0, fresh };
   if (!fresh.length) return result;
   const paths = new Set(fresh);
   const kept = db.prepare(`SELECT model_id AS id, filePath, fileName, size, hash, modifiedDate, 1 AS kept FROM ${TABLE}`).all();
-  const all = db.prepare(`SELECT ${FIELDS}, bundleKey, bundleLabel, bundleKind FROM models WHERE deleted_at IS NULL AND filePath NOT LIKE 'url::%'`).all();
-  const found = all.filter((one) => paths.has(one.filePath));
-  if (!found.length || (!kept.length && found.length === all.length)) return result;
+  const live = "deleted_at IS NULL AND filePath NOT LIKE 'url::%'";
+  const select = `SELECT ${FIELDS}, bundleKey, bundleLabel, bundleKind FROM models WHERE ${live}`;
+  // A typical rescan adds only a few files. Limit candidate metadata to
+  // those paths and matching sizes, keeping id order for ambiguous moves.
+  const all = paths.size > 400 ? db.prepare(`${select} ORDER BY id`).all() : null;
+  const placeholders = set => Array(set.size).fill('?').join(',');
+  const found = all
+    ? all.filter(one => paths.has(one.filePath))
+    : db.prepare(`${select} AND filePath IN (${placeholders(paths)}) ORDER BY id`).all(...paths);
+  if (!found.length || (!kept.length && all && found.length === all.length)) return result;
 
   const at = new Map(kept.map((one) => [one.filePath, one]));
   const pairs = found.filter((file) => at.has(file.filePath)).map((file) => [at.get(file.filePath), file]);
@@ -198,11 +214,25 @@ async function afterScan(db, { fresh, gone = [], hashOf = async () => null }) {
   const sizes = new Set(rest.map((file) => file.size));
   const lostIds = new Set(gone);
   const lost = kept.filter((one) => !paired.has(one) && sizes.has(one.size));
-  for (const one of all) {
-    if (paths.has(one.filePath) || !sizes.has(one.size)) continue;
-    if (lostIds.has(one.id) || (!fs.existsSync(diskPath(one.filePath)) && !away(one.filePath))) lost.push(one);
+  if (!incomplete && sizes.size) {
+    const candidates = all || db.prepare(`${select} AND size IN (${placeholders(sizes)}) ORDER BY id`).all(...sizes);
+    const possible = candidates.filter(one =>
+      !paths.has(one.filePath) && !seen?.has(one.filePath) && sizes.has(one.size));
+    await runPool(possible, 12, async one => {
+      if (lostIds.has(one.id)) return;
+      // A matching size may also belong to a file moved from another root.
+      // A permission or device error must never be treated as a move.
+      try {
+        await fs.promises.access(diskPath(one.filePath));
+      } catch (error) {
+        if ((error.code === 'ENOENT' || error.code === 'ENOTDIR') && !away(one.filePath)) lostIds.add(one.id);
+      }
+    });
+    // Retain ID order regardless of which disk answered first.
+    for (const one of possible) if (lostIds.has(one.id)) lost.push(one);
   }
   pairs.push(...await pair(lost, rest, hashOf));
+  if (!pairs.length) return result;
 
   db.transaction(() => {
     const tables = relatives(db);

@@ -69,7 +69,7 @@
   });
 
   /* ---------- Settings > General ---------- */
-  function setting() {
+  function setting(initialState) {
     const usage = document.getElementById('ps-usage-counts');
     const group = usage && usage.closest('.form-group');
     if (!group) return;
@@ -85,16 +85,22 @@
     const box = own.querySelector('input');
     // Together with the heading that printsilo-settings.js puts above it.
     const show = (yes) => [own, own.previousElementSibling].forEach((el) => { if (el === own || el?.tagName === 'H4') el.hidden = !yes; });
-    const load = () => invoke('printsilo-update-state').then((state) => { box.checked = state.auto; show(state.can); });
-    load().catch(() => show(false)); // server mode and development runs do not update
-    document.getElementById('save-settings')?.addEventListener('click', () => invoke('printsilo-update-auto', box.checked).catch(() => {}));
-    document.getElementById('settings-dialog').addEventListener('close', () => load().catch(() => {})); // Cancel puts the switch back
+    let available = false;
+    const load = (state) => { available = state.can; box.checked = state.auto; show(available); };
+    initialState.then(load).catch(() => show(false));
+    document.getElementById('save-settings')?.addEventListener('click', () => {
+      if (available) invoke('printsilo-update-auto', box.checked).catch(() => {});
+    });
+    document.getElementById('settings-dialog').addEventListener('close', () => {
+      if (available) invoke('printsilo-update-state').then(load).catch(() => {}); // Cancel puts the switch back
+    });
   }
   // After printsilo-ui.js, which arranges the sidebar and makes the switch this one follows.
   function init() {
-    setting();
+    const initialState = invoke('printsilo-update-state');
+    setting(initialState);
     place();
-    invoke('printsilo-update-state').then(draw).catch(() => {});
+    initialState.then(draw).catch(() => {});
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();

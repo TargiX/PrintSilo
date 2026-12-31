@@ -11,6 +11,8 @@
   let query = '';
   let popoverOpen = false;
   let suppressSelect = false;
+  let rootsLoaded = false;
+  let loading = null;
 
   function escapeHtml(text) {
     return String(text ?? '')
@@ -21,7 +23,8 @@
   }
 
   function normalizePath(p) {
-    return String(p || '').replace(/\\/g, '/').replace(/\/+$/, '');
+    const path = String(p || '').replace(/\\/g, '/');
+    return path === '/' ? path : path.replace(/\/+$/, '');
   }
 
   function pathsEqual(a, b) {
@@ -96,13 +99,25 @@
     } catch (_) { /* ignore */ }
   }
 
-  async function loadForest() {
+  async function loadForest({ refresh = false } = {}) {
+    // A scan finishing during an older request needs a new snapshot.
+    if (loading) {
+      if (!refresh) return loading;
+      await loading;
+      if (loading) return loading;
+    }
+    loading = readForest().finally(() => { loading = null; });
+    return loading;
+  }
+
+  async function readForest() {
     if (!window.electron?.getFolderTree) {
       forest = { roots: [] };
       return forest;
     }
     try {
       forest = (await window.electron.getFolderTree()) || { roots: [] };
+      rootsLoaded = true;
     } catch (err) {
       console.error('Error loading folder tree:', err);
       forest = { roots: [] };
@@ -159,8 +174,8 @@
   }
 
   function refreshTrees() {
-    renderTree(document.getElementById('folder-tree-popover-tree'));
-    renderTree(document.getElementById('folder-rail-tree'));
+    if (popoverOpen) renderTree(document.getElementById('folder-tree-popover-tree'));
+    if (document.body.classList.contains('folder-rail-open')) renderTree(document.getElementById('folder-rail-tree'));
   }
 
   function fillSelect() {
@@ -203,6 +218,10 @@
   }
 
   function syncControl() {
+    // A progressive search only changes its count. Leave the open tree, its
+    // scroll position and the keyboard focus in place as pages arrive.
+    const select = document.getElementById('folder-select');
+    if (select && select.value === (window.currentDirectoryFilter || '')) return;
     fillSelect();
     refreshTrees();
   }
@@ -267,8 +286,8 @@
     pop.style.visibility = '';
   }
 
-  async function openPopover() {
-    await loadForest();
+  async function openPopover({ loaded = false } = {}) {
+    if (!loaded) await loadForest();
     fillSelect();
     popoverOpen = true;
     query = '';
@@ -300,7 +319,7 @@
       const row = document.querySelector(`#folder-rail-tree .folder-tree-row[data-path="${CSS.escape(dir.replace(/::$/, ''))}"]`);
       if (row) row.scrollIntoView({ block: 'center' });
     } else {
-      await openPopover();
+      await openPopover({ loaded: true });
       const row = document.querySelector(`#folder-tree-popover-tree .folder-tree-row[data-path="${CSS.escape(dir.replace(/::$/, ''))}"]`);
       if (row) row.scrollIntoView({ block: 'center' });
     }
@@ -312,6 +331,7 @@
     if (!rail) return;
     if (open) {
       await loadForest();
+      fillSelect();
       rail.classList.remove('hidden');
       rail.hidden = false;
       document.body.classList.add('folder-rail-open');
@@ -446,12 +466,28 @@
   async function init() {
     bind();
     await loadRecent();
-    await loadForest();
     fillSelect();
     try {
       const railPref = await window.electron.getSetting(RAIL_SETTING);
-      if (railPref === 'true') await setRailOpen(true);
+      if (railPref === 'true') return await setRailOpen(true);
     } catch (_) { /* ignore */ }
+
+    // Only the roots dropdown needs data when both trees are hidden. Fill it
+    // off the first paint, or immediately when reached by keyboard/pointer.
+    const select = document.getElementById('folder-select');
+    if (!select) return;
+    const prepareSelect = async () => {
+      if (rootsLoaded) return;
+      await loadForest();
+      fillSelect();
+    };
+    select.addEventListener('focus', prepareSelect);
+    select.addEventListener('pointerenter', prepareSelect);
+    const prefetch = () => {
+      if (select.getClientRects().length) prepareSelect();
+    };
+    if (window.requestIdleCallback) window.requestIdleCallback(prefetch, { timeout: 1500 });
+    else setTimeout(prefetch, 250);
   }
 
   window.FolderTree = {
@@ -460,7 +496,7 @@
     applyDirectoryFilter,
     revealPath,
     refresh: async () => {
-      await loadForest();
+      await loadForest({ refresh: true });
       fillSelect();
       refreshTrees();
     }

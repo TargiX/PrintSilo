@@ -352,35 +352,38 @@ class Simple3MFLoader {
   parse(data) {
     try {
       const uint8Array = new Uint8Array(data);
-      const unzipped = fflate.unzipSync(uint8Array);
-      const zipKeys = Object.keys(unzipped);
-      console.log('3MF zip entries:', zipKeys.length);
-
-      const modelEntries = zipKeys.filter(k => k.toLowerCase().endsWith('.model'));
+      // Leave embedded G-code, textures and thumbnails compressed.
+      const unzipped = fflate.unzipSync(uint8Array, {
+        filter: entry => /\.(model|rels|config)$/i.test(entry.name)
+      });
+      const modelEntries = Object.keys(unzipped).filter(k => k.toLowerCase().endsWith('.model'));
       if (modelEntries.length === 0) {
         throw new Error('No .model parts found in 3MF file');
       }
 
       const textDecoder = new TextDecoder();
-      const modelXmlParts = modelEntries.map(path => textDecoder.decode(unzipped[path]));
+      const modelXmlParts = modelEntries.map(path => {
+        const xml = textDecoder.decode(unzipped[path]);
+        delete unzipped[path];
+        return xml;
+      });
       this.colorCtx = readColorContext(unzipped);
-      // Thumbnails and embedded textures are not needed once the model XML is decoded.
-      for (let i = 0; i < zipKeys.length; i++) {
-        if (/\.(model|rels|config)$/i.test(zipKeys[i])) continue;
-        delete unzipped[zipKeys[i]];
-      }
 
       // Fast path skips build/item transforms and object types — only safe for a
       // single dense mesh (HueForge). Multi-part plates and negative volumes
       // must go through the DOM path so helpers are dropped and parts are placed.
       // A large multi-part plate still cannot use the DOM: one XML node per
       // triangle exhausts the preview worker (seen on multi-object 3MF plates).
-      const hasPlacement = modelHasPlacementTransforms(modelXmlParts);
-      const meshCount = countMeshesInXmlParts(modelXmlParts);
       const largeModel = shouldUseFastPath(modelXmlParts);
+      if (!largeModel) return this.parseWithDom(modelXmlParts, modelEntries, unzipped);
       // Projects with filament colors go through the placed path (also DOM-free), which
       // keeps per-triangle paint and per-part filaments.
-      if (largeModel && !hasPlacement && meshCount <= 1 && !this.colorCtx) {
+      if (this.colorCtx) {
+        this.postStatus('Multi-part model — placing parts for preview...');
+        return this.parsePlacedWithoutDom(modelXmlParts, modelEntries, unzipped);
+      }
+      const meshCount = countMeshesInXmlParts(modelXmlParts);
+      if (meshCount <= 1) {
         this.postStatus('Large model detected — building simplified preview...');
         const fast = extractAllMeshesFast(modelXmlParts, this.targetTriangles);
         if (fast.simplified) {
@@ -396,7 +399,7 @@ class Simple3MFLoader {
         });
       }
 
-      if (largeModel && (hasPlacement || this.colorCtx)) {
+      if (modelHasPlacementTransforms(modelXmlParts, meshCount)) {
         this.postStatus('Multi-part model — placing parts for preview...');
         return this.parsePlacedWithoutDom(modelXmlParts, modelEntries, unzipped);
       }
@@ -951,6 +954,10 @@ class Simple3MFLoader {
     const triangleCount = indices.length / 3;
     const counts = new Map();
     for (let t = 0; t < triangleCount; t++) counts.set(filaments[t], (counts.get(filaments[t]) || 0) + 1);
+    if (counts.size === 1 && triangleCount <= targetTriangles) {
+      const groups = [{ start: 0, count: indices.length, filament: filaments[0] }];
+      return { positions, indices, groups, simplified: false, sourceTriangles: triangleCount, keptTriangles: triangleCount };
+    }
     const order = [...counts.keys()].sort((a, b) => a - b);
     const subsets = new Map(order.map((f) => [f, { indices: new Uint32Array(counts.get(f) * 3), length: 0 }]));
     for (let t = 0; t < triangleCount; t++) {

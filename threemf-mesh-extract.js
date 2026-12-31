@@ -68,9 +68,10 @@ function attrFromTag(tag, name) {
 
 function countTrianglesInXml(xmlText) {
   if (!xmlText) return 0;
-  const matches = xmlText.match(TRIANGLE_TAG_RE);
   TRIANGLE_TAG_RE.lastIndex = 0;
-  return matches ? matches.length : 0;
+  let count = 0;
+  while (TRIANGLE_TAG_RE.test(xmlText)) count++;
+  return count;
 }
 
 function parseVerticesFast(xmlText) {
@@ -98,21 +99,22 @@ function parseVerticesFast(xmlText) {
   return positions.subarray(0, count);
 }
 
-function mergeMeshBuffers(target, positions, indices, vertexOffset) {
-  const basePos = target.positions.length;
-  const mergedPos = new Float32Array(basePos + positions.length);
-  mergedPos.set(target.positions, 0);
-  mergedPos.set(positions, basePos);
-
-  const baseIdx = target.indices.length;
-  const mergedIdx = new Uint32Array(baseIdx + indices.length);
-  mergedIdx.set(target.indices, 0);
-  for (let i = 0; i < indices.length; i++) {
-    mergedIdx[baseIdx + i] = indices[i] + vertexOffset;
+// Allocate once for the whole plate, rebasing each mesh's local indices.
+function mergeMeshBuffers(chunks) {
+  if (chunks.length === 1) return chunks[0];
+  const positions = new Float32Array(chunks.reduce((n, mesh) => n + mesh.positions.length, 0));
+  const indices = new Uint32Array(chunks.reduce((n, mesh) => n + mesh.indices.length, 0));
+  const paints = chunks.some(mesh => mesh.paints) ? new Uint8Array(indices.length / 3) : null;
+  let p = 0;
+  let t = 0;
+  for (const mesh of chunks) {
+    positions.set(mesh.positions, p);
+    const offset = p / 3;
+    if (mesh.paints) paints.set(mesh.paints, t / 3);
+    for (let i = 0; i < mesh.indices.length; i++) indices[t++] = mesh.indices[i] + offset;
+    p += mesh.positions.length;
   }
-
-  target.positions = mergedPos;
-  target.indices = mergedIdx;
+  return { positions, indices, paints };
 }
 
 const PAINT_ATTR_RE = /\b(?:paint_color|slic3rpe:mmu_segmentation)="([0-9A-Fa-f]*)"/;
@@ -153,6 +155,23 @@ function decodePaintState(hex) {
   return best;
 }
 
+// Read ordinary decimal indices in place. Keep the general XML path for
+// unusual spacing, signed values and anything outside the Uint32 range.
+function triangleIndex(tag, key, name) {
+  const at = tag.indexOf(key);
+  if (at !== -1) {
+    const start = at + key.length;
+    let n = 0;
+    for (let i = start; i < tag.length; i++) {
+      const code = tag.charCodeAt(i);
+      if (code === 34 && i > start) return n;
+      if (code < 48 || code > 57 || n > 0xffffffff) break;
+      n = n * 10 + code - 48;
+    }
+  }
+  return parseInt(attrFromTag(tag, name), 10);
+}
+
 function extractTrianglesFromMeshBody(meshBody) {
   let indices = new Uint32Array(Math.max(12, Math.floor(meshBody.length / 40)));
   let indexLen = 0;
@@ -175,9 +194,9 @@ function extractTrianglesFromMeshBody(meshBody) {
     if (indexLen + 3 > indices.length) {
       indices = growIndices();
     }
-    indices[indexLen++] = parseInt(attrFromTag(tag, 'v1'), 10);
-    indices[indexLen++] = parseInt(attrFromTag(tag, 'v2'), 10);
-    indices[indexLen++] = parseInt(attrFromTag(tag, 'v3'), 10);
+    indices[indexLen++] = triangleIndex(tag, ' v1="', 'v1');
+    indices[indexLen++] = triangleIndex(tag, ' v2="', 'v2');
+    indices[indexLen++] = triangleIndex(tag, ' v3="', 'v3');
     if (paints) {
       if (sourceTriangles >= paints.length) {
         const grown = new Uint8Array(paints.length * 2);
@@ -215,46 +234,17 @@ function listMeshBodies(xmlText) {
  * Extract full mesh geometry (no sampling). Processes each <mesh> separately.
  */
 function extractMeshFromXml(xmlText) {
-  const merged = {
-    positions: new Float32Array(0),
-    indices: new Uint32Array(0)
-  };
-
+  const chunks = [];
   let sourceTriangles = 0;
-  const paintChunks = [];
-  let anyPaint = false;
-
   for (const meshBody of listMeshBodies(xmlText)) {
     const positions = parseVerticesFast(meshBody);
     if (positions.length === 0) continue;
-
     const tri = extractTrianglesFromMeshBody(meshBody);
     sourceTriangles += tri.sourceTriangles;
-
-    if (tri.keptTriangles > 0) {
-      mergeMeshBuffers(merged, positions, tri.indices, merged.positions.length / 3);
-      paintChunks.push(tri.paints || new Uint8Array(tri.keptTriangles));
-      anyPaint = anyPaint || !!tri.paints;
-    }
+    if (tri.keptTriangles > 0) chunks.push({ positions, indices: tri.indices, paints: tri.paints });
   }
-
-  let paints = null;
-  if (anyPaint) {
-    paints = new Uint8Array(merged.indices.length / 3);
-    let offset = 0;
-    for (const chunk of paintChunks) {
-      paints.set(chunk, offset);
-      offset += chunk.length;
-    }
-  }
-
-  return {
-    positions: merged.positions,
-    indices: merged.indices,
-    paints,
-    sourceTriangles,
-    keptTriangles: merged.indices.length / 3
-  };
+  const merged = mergeMeshBuffers(chunks);
+  return { ...merged, sourceTriangles, keptTriangles: merged.indices.length / 3 };
 }
 
 function computeBounds(positions) {
@@ -284,105 +274,114 @@ function computeBounds(positions) {
  * Spatial vertex clustering — collapses nearby vertices into cell averages,
  * then rebuilds triangles. Looks like a lower-res solid mesh instead of holes.
  */
-function clusterMesh(positions, indices, cellSize) {
-  const { minX, minY, minZ, maxX, maxY, maxZ } = computeBounds(positions);
+function clusterMesh(positions, indices, cellSize, bounds) {
+  const { minX, minY, minZ, maxX, maxY, maxZ } = bounds;
   const sx = Math.max(maxX - minX, 1e-6);
   const sy = Math.max(maxY - minY, 1e-6);
   const sz = Math.max(maxZ - minZ, 1e-6);
 
-  // Keep grid axes balanced so thin build plates still cluster well on Z
-  const invX = 1 / cellSize;
-  const invY = 1 / cellSize;
+  // Keep grid axes balanced so thin build plates still cluster well on Z.
+  const invXY = 1 / cellSize;
   const invZ = 1 / Math.max(cellSize * 0.35, Math.min(cellSize, sz / 64));
-
-  const dimX = Math.max(1, Math.ceil(sx * invX) + 1);
-  const dimY = Math.max(1, Math.ceil(sy * invY) + 1);
-
+  const dimX = Math.max(1, Math.ceil(sx * invXY) + 1);
+  const dimY = Math.max(1, Math.ceil(sy * invXY) + 1);
+  const cellCount = dimX * dimY * (Math.ceil(sz * invZ) + 1);
   const vertCount = positions.length / 3;
-  const remap = new Int32Array(vertCount);
-  const cellIndex = new Map();
-  const sums = [];
 
+  // Bound scratch space on very fine or sparse grids. Occupied cells store
+  // one-based IDs. Float64 preserves the original accumulation and rounding.
+  const dense = Number.isSafeInteger(cellCount) && cellCount > 0 &&
+    cellCount <= Math.min(10000000, vertCount * 64) && vertCount <= 4000000;
+  const cells = dense ? new Uint32Array(cellCount) : null;
+  const sparse = new Map();
+  const sums = dense ? new Float64Array(Math.min(cellCount + 1, vertCount) * 4) : [];
+  const remap = new Uint32Array(vertCount);
+  let count = 0;
   for (let i = 0; i < vertCount; i++) {
-    const ox = i * 3;
-    const x = positions[ox];
-    const y = positions[ox + 1];
-    const z = positions[ox + 2];
-    const cx = Math.min(dimX - 1, Math.max(0, Math.floor((x - minX) * invX)));
-    const cy = Math.min(dimY - 1, Math.max(0, Math.floor((y - minY) * invY)));
+    const offset = i * 3;
+    const x = positions[offset];
+    const y = positions[offset + 1];
+    const z = positions[offset + 2];
+    const cx = Math.min(dimX - 1, Math.max(0, Math.floor((x - minX) * invXY)));
+    const cy = Math.min(dimY - 1, Math.max(0, Math.floor((y - minY) * invXY)));
     const cz = Math.max(0, Math.floor((z - minZ) * invZ));
     const key = cx + cy * dimX + cz * dimX * dimY;
-
-    let newIdx = cellIndex.get(key);
-    if (newIdx === undefined) {
-      newIdx = sums.length / 4;
-      cellIndex.set(key, newIdx);
-      sums.push(x, y, z, 1);
+    const inGrid = cells && key >= 0 && key < cellCount;
+    let id = inGrid ? cells[key] : sparse.get(key);
+    if (!id) {
+      id = ++count;
+      if (inGrid) cells[key] = id;
+      else sparse.set(key, id);
+      const base = (id - 1) * 4;
+      sums[base] = x;
+      sums[base + 1] = y;
+      sums[base + 2] = z;
+      sums[base + 3] = 1;
     } else {
-      const base = newIdx * 4;
+      const base = (id - 1) * 4;
       sums[base] += x;
       sums[base + 1] += y;
       sums[base + 2] += z;
-      sums[base + 3] += 1;
+      sums[base + 3]++;
     }
-    remap[i] = newIdx;
+    remap[i] = id - 1;
   }
 
-  const newVertCount = sums.length / 4;
-  const newPositions = new Float32Array(newVertCount * 3);
-  for (let i = 0; i < newVertCount; i++) {
+  const newPositions = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
     const base = i * 4;
-    const n = sums[base + 3] || 1;
-    const po = i * 3;
-    newPositions[po] = sums[base] / n;
-    newPositions[po + 1] = sums[base + 1] / n;
-    newPositions[po + 2] = sums[base + 2] / n;
+    const n = sums[base + 3];
+    newPositions[3 * i] = sums[base] / n;
+    newPositions[3 * i + 1] = sums[base + 1] / n;
+    newPositions[3 * i + 2] = sums[base + 2] / n;
   }
 
-  const triCount = indices.length / 3;
-  let out = new Uint32Array(Math.min(indices.length, Math.max(12, Math.floor(triCount * 1.1) * 3)));
-  let outLen = 0;
-  const seen = new Set();
-  // A numeric key is much cheaper than a string per triangle; it is exact while
-  // newVertCount^3 stays under 2^53 (about 208k cells), which preview budgets keep to.
-  const numericKey = newVertCount < 200000;
-  const nv = newVertCount;
+  return { positions: newPositions, indices: remapTriangles(indices, remap) };
+}
 
-  const pushTri = (a, b, c) => {
-    if (outLen + 3 > out.length) {
-      const next = new Uint32Array(out.length * 2);
-      next.set(out.subarray(0, outLen));
-      out = next;
-    }
-    out[outLen++] = a;
-    out[outLen++] = b;
-    out[outLen++] = c;
-  };
+// Store offsets into the output instead of allocating a key for every face.
+// Compare all three vertex IDs on collisions. The first winding always wins.
+function remapTriangles(indices, remap) {
+  const capacity = 2 ** Math.ceil(Math.log2(Math.max(2, indices.length / 3 * 1.75)));
+  const slots = capacity <= 16777216 ? new Uint32Array(capacity) : null;
+  const mask = capacity - 1;
+  const seen = slots ? null : new Set();
+  const out = new Uint32Array(indices.length);
+  let len = 0;
 
-  for (let t = 0; t < triCount; t++) {
-    const base = t * 3;
-    let a = remap[indices[base]];
-    let b = remap[indices[base + 1]];
-    let c = remap[indices[base + 2]];
+  triangles: for (let i = 0; i < indices.length; i += 3) {
+    const a = remap[indices[i]];
+    const b = remap[indices[i + 1]];
+    const c = remap[indices[i + 2]];
     if (a === b || b === c || a === c) continue;
-
-    // Canonical order for duplicate detection (keep winding via original order)
     let i0 = a;
     let i1 = b;
     let i2 = c;
     if (i0 > i1) { const tmp = i0; i0 = i1; i1 = tmp; }
     if (i1 > i2) { const tmp = i1; i1 = i2; i2 = tmp; }
     if (i0 > i1) { const tmp = i0; i0 = i1; i1 = tmp; }
-    const dupKey = numericKey ? (i0 * nv + i1) * nv + i2 : i0 + ',' + i1 + ',' + i2;
-    if (seen.has(dupKey)) continue;
-    seen.add(dupKey);
-    pushTri(a, b, c);
-  }
 
-  return {
-    positions: newPositions,
-    indices: out.subarray(0, outLen)
-  };
+    if (slots) {
+      let slot = (Math.imul(i0, 73856093) ^ Math.imul(i1, 19349663) ^ Math.imul(i2, 83492791)) & mask;
+      while (slots[slot]) {
+        const j = slots[slot] - 1;
+        const x = out[j], y = out[j + 1], z = out[j + 2];
+        if ((a === x || a === y || a === z) &&
+            (b === x || b === y || b === z) &&
+            (c === x || c === y || c === z)) continue triangles;
+        slot = (slot + 1) & mask;
+      }
+      slots[slot] = len + 1;
+    } else {
+      const key = i0 + ',' + i1 + ',' + i2;
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    out[len++] = a;
+    out[len++] = b;
+    out[len++] = c;
+  }
+  return out.subarray(0, len);
 }
 
 /**
@@ -400,7 +399,8 @@ function simplifyForPreview(positions, indices, targetTriangles = PREVIEW_3MF_TA
     };
   }
 
-  const { minX, minY, minZ, maxX, maxY, maxZ } = computeBounds(positions);
+  const bounds = computeBounds(positions);
+  const { minX, minY, minZ, maxX, maxY, maxZ } = bounds;
   const sx = Math.max(maxX - minX, 1e-6);
   const sy = Math.max(maxY - minY, 1e-6);
   const sz = Math.max(maxZ - minZ, 1e-6);
@@ -412,7 +412,7 @@ function simplifyForPreview(positions, indices, targetTriangles = PREVIEW_3MF_TA
 
   let best = null;
   for (let attempt = 0; attempt < 5; attempt++) {
-    const clustered = clusterMesh(positions, indices, cellSize);
+    const clustered = clusterMesh(positions, indices, cellSize, bounds);
     const kept = clustered.indices.length / 3;
     best = clustered;
 
@@ -452,26 +452,14 @@ function simplifyForPreview(positions, indices, targetTriangles = PREVIEW_3MF_TA
  * Extract all mesh geometry from 3MF model XML parts using the fast text path.
  */
 function extractAllMeshesFast(modelXmlParts, targetTriangles = PREVIEW_3MF_TARGET_TRIANGLES) {
+  const chunks = [];
   let totalSourceTriangles = 0;
   for (const xml of modelXmlParts) {
-    totalSourceTriangles += countTrianglesInXml(xml);
-  }
-
-  if (totalSourceTriangles === 0) {
-    throw new Error('No geometry data found in 3MF model');
-  }
-
-  const merged = {
-    positions: new Float32Array(0),
-    indices: new Uint32Array(0)
-  };
-
-  for (const xml of modelXmlParts) {
     const part = extractMeshFromXml(xml);
-    if (part.keptTriangles > 0) {
-      mergeMeshBuffers(merged, part.positions, part.indices, merged.positions.length / 3);
-    }
+    totalSourceTriangles += part.sourceTriangles;
+    if (part.keptTriangles > 0) chunks.push({ positions: part.positions, indices: part.indices });
   }
+  const merged = mergeMeshBuffers(chunks);
 
   if (merged.indices.length === 0) {
     throw new Error('No geometry data found in 3MF model');
@@ -528,13 +516,14 @@ function extractAllMeshesAsParts(modelXmlParts, targetTriangles = PREVIEW_3MF_TA
 
 function shouldUseFastPath(modelXmlParts) {
   let totalBytes = 0;
-  let totalTriangles = 0;
   for (const xml of modelXmlParts) {
     totalBytes += xml.length;
+    if (totalBytes > FAST_PATH_XML_BYTES) return true;
+  }
+  let totalTriangles = 0;
+  for (const xml of modelXmlParts) {
     totalTriangles += countTrianglesInXml(xml);
-    if (totalBytes > FAST_PATH_XML_BYTES || totalTriangles > PREVIEW_3MF_TARGET_TRIANGLES) {
-      return true;
-    }
+    if (totalTriangles > PREVIEW_3MF_TARGET_TRIANGLES) return true;
   }
   return false;
 }
@@ -567,8 +556,8 @@ function isIdentityTransformAttr(transform) {
  * A single mesh with a plate-centering item transform does not need the DOM
  * path — preview cameras center the model anyway (MeshyAI / Bambu 3MF).
  */
-function modelHasPlacementTransforms(modelXmlParts) {
-  if (countMeshesInXmlParts(modelXmlParts) <= 1) return false;
+function modelHasPlacementTransforms(modelXmlParts, meshCount = countMeshesInXmlParts(modelXmlParts)) {
+  if (meshCount <= 1) return false;
 
   const itemOrComponent = /<(?:\w+:)?(?:item|component)\b([^>]*)>/gi;
   const transformAttr = /\btransform\s*=\s*"([^"]*)"/i;

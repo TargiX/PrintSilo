@@ -10,6 +10,7 @@ function normalizeDir(input) {
   let p = input.replace(/\\/g, '/').trim();
   if (!p) return '';
   if (p.startsWith('url::') || /^https?:\/\//i.test(p)) return '';
+  if (p === '/') return p;
   if (p.startsWith('//')) {
     p = '//' + p.slice(2).replace(/\/+$/, '');
   } else {
@@ -66,6 +67,7 @@ function pathIsUnder(child, parent) {
   if (c === p) return true;
   const cl = c.toLowerCase();
   const pl = p.toLowerCase();
+  if (pl === '/') return cl.startsWith('/') && !cl.startsWith('//');
   return cl.startsWith(pl + '/') || cl.startsWith(pl + '::');
 }
 
@@ -266,8 +268,20 @@ function buildFolderForest(filePaths, options = {}) {
   const getNode = (path) => nodes.get(nodeKey(path));
   const orphanDirs = [];
 
-  const list = Array.isArray(filePaths) ? filePaths : [];
-  for (const filePath of list) {
+  // Siblings contribute the same chain of ancestors. Keep the first spelling
+  // for labels, and distinguish root ZIP entries from adjacent disk files.
+  const siblings = new Map();
+  for (const filePath of filePaths || []) {
+    if (!filePath || isUrlModelPath(filePath)) continue;
+    const file = filePath.replace(/\\/g, '/');
+    const zip = file.indexOf('::');
+    const end = Math.max(file.lastIndexOf('/'), zip < 0 ? -1 : zip + 1);
+    const key = end < 0 ? file : file.slice(0, end + 1);
+    const group = siblings.get(key);
+    if (group) group.count++;
+    else siblings.set(key, { filePath: file, count: 1 });
+  }
+  for (const { filePath, count } of siblings.values()) {
     const chain = ancestorChain(filePath);
     if (!chain.length) continue;
 
@@ -278,8 +292,10 @@ function buildFolderForest(filePaths, options = {}) {
     const matched = matchLongestRoot(diskAnchor, knownRoots);
     if (!matched && diskAnchor) orphanDirs.push(diskAnchor);
 
+    let parent = null;
     for (const item of chain) {
-      let node = getNode(item.path);
+      const key = nodeKey(item.path);
+      let node = nodes.get(key);
       if (!node) {
         node = {
           path: item.path,
@@ -290,17 +306,14 @@ function buildFolderForest(filePaths, options = {}) {
           children: [],
           childSet: new Set()
         };
-        nodes.set(nodeKey(item.path), node);
+        nodes.set(key, node);
       }
-      node.count += 1;
-    }
-    for (let i = 1; i < chain.length; i++) {
-      const parent = getNode(chain[i - 1].path);
-      const child = getNode(chain[i].path);
-      if (parent && child && !parent.childSet.has(nodeKey(child.path))) {
-        parent.childSet.add(nodeKey(child.path));
-        parent.children.push(child);
+      node.count += count;
+      if (parent && !parent.childSet.has(key)) {
+        parent.childSet.add(key);
+        parent.children.push(node);
       }
+      parent = node;
     }
   }
 

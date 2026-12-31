@@ -34,6 +34,20 @@ function findNode(nodes, path) {
 test('normalizeDir strips trailing slashes and backslashes', () => {
   assert.strictEqual(normalizeDir('C:\\Models\\'), 'C:/Models');
   assert.strictEqual(normalizeDir('//nas/share/lib/'), '//nas/share/lib');
+  assert.strictEqual(normalizeDir('/'), '/');
+});
+
+test('POSIX library roots do not also emit a copy of the tree under /', () => {
+  const paths = ['/disk/lib/a.stl', '/disk/lib/b.stl', '/disk/lib/p.zip::a.stl',
+    '/disk/lib/p.zip::b.stl', '/disk/lib/p.zip::inner/a.stl', '/disk/lib/sub/c.stl'];
+  const forest = buildFolderForest(paths, { roots: ['/disk/lib'] });
+  assert.deepStrictEqual(forest.roots.map(r => r.path), ['/disk/lib']);
+  assert.strictEqual(forest.roots[0].count, 6);
+  assert.strictEqual(findNode(forest.roots, '/disk/lib/p.zip').count, 3);
+  assert.strictEqual(findNode(forest.roots, '/disk/lib/p.zip::inner').count, 1);
+  const root = buildFolderForest(['/direct.stl', ...paths], { roots: ['/'] });
+  assert.deepStrictEqual(root.roots.map(r => r.path), ['/']);
+  assert.strictEqual(root.roots[0].count, 7);
 });
 
 test('ancestorChain skips url-only models', () => {

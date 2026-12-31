@@ -151,6 +151,45 @@ function repairZeroFaceNormals(positions, normals) {
   return repaired;
 }
 
+// STLLoader creates three distinct vertices per face. Compute one unit
+// normal per face and reuse the box center when finding the sphere radius.
+function prepareStlPreviewGeometry(geometry, three) {
+  const { position, normal } = geometry.attributes;
+  const p = position?.array;
+  const n = normal?.array;
+  if (geometry.index || !(p instanceof Float32Array) || !(n instanceof Float32Array) ||
+      p.length !== n.length || p.length % 9 || position.itemSize !== 3 || normal.itemSize !== 3 ||
+      geometry.morphAttributes.position) {
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    return;
+  }
+  geometry.computeBoundingBox();
+  const sphere = new three.Sphere();
+  const center = geometry.boundingBox.getCenter(sphere.center);
+  let radiusSq = 0;
+  for (let i = 0; i < p.length; i += 9) {
+    // Match Three's (C - B) x (A - B) and its float32 rounding before normalization.
+    const cx = p[i + 6] - p[i + 3], cy = p[i + 7] - p[i + 4], cz = p[i + 8] - p[i + 5];
+    const ax = p[i] - p[i + 3], ay = p[i + 1] - p[i + 4], az = p[i + 2] - p[i + 5];
+    const x = Math.fround(cy * az - cz * ay);
+    const y = Math.fround(cz * ax - cx * az);
+    const z = Math.fround(cx * ay - cy * ax);
+    const inv = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+    for (let j = i; j < i + 9; j += 3) {
+      n[j] = x * inv;
+      n[j + 1] = y * inv;
+      n[j + 2] = z * inv;
+      const dx = center.x - p[j], dy = center.y - p[j + 1], dz = center.z - p[j + 2];
+      radiusSq = Math.max(radiusSq, dx * dx + dy * dy + dz * dz);
+    }
+  }
+  normal.needsUpdate = true;
+  sphere.radius = Math.sqrt(radiusSq);
+  geometry.boundingSphere = sphere;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     MAX_STL_TRIANGLES,
@@ -158,6 +197,7 @@ if (typeof module !== 'undefined' && module.exports) {
     classifyStlBuffer,
     stlBufferIgnoringHeaderMismatch,
     normalsAreMissing,
-    repairZeroFaceNormals
+    repairZeroFaceNormals,
+    prepareStlPreviewGeometry
   };
 }

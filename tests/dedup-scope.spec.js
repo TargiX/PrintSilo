@@ -214,7 +214,7 @@ test.describe('De-Dup current-view scope', () => {
     await expect(window.locator('#dedup-scope-entire')).toBeChecked();
     await expect(window.locator('#dedup-scope-summary')).toContainText('Apply a library filter');
     await expect(window.locator('.dedup-group-count')).toContainText('2 duplicate groups');
-    await window.locator('#close-dedup').click();
+    await window.locator('#dedup-dialog').getByRole('button', { name: 'Close', exact: true }).click();
   });
 
   test('UI: current view defaults on and scopes to ScopeAlpha', async () => {
@@ -244,7 +244,7 @@ test.describe('De-Dup current-view scope', () => {
     await expect(window.locator('#dedup-scope-summary')).toContainText('entire library');
     await expect(window.locator('.dedup-group-count')).toContainText('2 duplicate groups');
 
-    await window.locator('#close-dedup').click();
+    await window.locator('#dedup-dialog').getByRole('button', { name: 'Close', exact: true }).click();
     await clearAllFilters(window);
   });
 });
