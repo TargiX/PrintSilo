@@ -341,15 +341,15 @@ Printventory can be deployed as a Docker container for easy server mode deployme
 
 ### Distribution Options
 
-**Option 1: Pre-built Distribution Package (Recommended)**
-- Download `printventory-docker-${version}.zip` from releases
-- Extract and run: `docker-compose up -d`
+**Option 1: PrintSilo release archive**
+- Download `printsilo-docker-${version}.zip` from releases
+- Extract the archive and run `docker compose up --build -d`. The supplied Compose file builds PrintSilo locally, binds to `127.0.0.1:5000` and persists the library in `./data`. Back up this directory before updating.
 
 **Option 2: Build from Source**
 - Clone the repository and build the Docker image yourself
 - See "Building the Docker Image" section below
 
-**Option 3: Docker Hub (Recommended for Quick Deployment)**
+**Option 3: Upstream Printventory on Docker Hub (different application)**
 - Pull and run the pre-built image from Docker Hub
 - No need to build from source - see "Pulling from Docker Hub" section below
 
@@ -649,8 +649,8 @@ https://hub.docker.com/r/printventory/printventory
 **From distribution package:**
 ```bash
 # Extract the zip file
-unzip printventory-docker-*.zip
-cd printventory-docker-*
+unzip printsilo-docker-*.zip
+cd printsilo-docker-*
 
 # Build the image
 docker build -t printventory:latest .

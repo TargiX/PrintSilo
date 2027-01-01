@@ -1,14 +1,13 @@
-version: '3.8'
-
 services:
   printventory:
-    image: printventory/printventory:latest
+    image: printsilo-local:server
+    pull_policy: build
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: printventory-server
+    container_name: printsilo-server
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
       # Host:container. If Settings → HTTPS / SSL listen port is not 5000 (or PRINTVENTORY_PORT),
       # change both sides to match, e.g. "5001:5001". On Synology, avoid host 5000 (DSM uses it).
       # Let's Encrypt HTTP-01 (Settings → HTTPS / SSL) needs port 80 published:
@@ -17,10 +16,10 @@ services:
       # - "443:5000"
     volumes:
       # Persist database and application data to local directory
-      # Server mode stores the SQLite DB at /root/.config/printventory/data/printventory.db
+      # Server mode stores the SQLite DB at /root/.config/PrintSilo/data/printventory.db
       # (host path: ./data/data/printventory.db). Optional: PRINTVENTORY_DB_PATH to override.
-      - ./data:/root/.config/printventory
-      - C:/test_files:/mnt/test_files
+      - ./data:/root/.config/PrintSilo
+      # - C:/test_files:/mnt/test_files:ro
       # Mount network shares for accessing files
       # For Windows Docker Desktop:
       # 1. Map network share to drive: net use Z: \\msi\folder1 /persistent:yes

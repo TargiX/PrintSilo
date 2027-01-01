@@ -59,7 +59,7 @@ RUN apt-get update && apt-get install -y \
 WORKDIR /app
 
 # Copy package files and scripts (needed for postinstall hook)
-COPY package*.json ./
+COPY package*.json .npmrc ./
 COPY scripts/ ./scripts/
 
 # Set environment variables for npm and electron
@@ -81,20 +81,9 @@ ENV ELECTRON_BUILDER_CACHE=/tmp/.electron-builder-cache
 # Use electron mirror (optional - uncomment to use a specific mirror)
 # ENV ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/
 
-# Install npm dependencies (including devDependencies for Electron)
-# Skip postinstall during install; rebuild native modules explicitly below
-RUN npm config set proxy null && \
-    npm config set https-proxy null && \
-    npm config set registry https://registry.npmjs.org/ && \
-    npm install --ignore-scripts || \
-    (echo "First install attempt failed, retrying..." && \
-     sleep 10 && \
-     npm install --ignore-scripts) || \
-    (echo "Second install attempt failed, retrying with clean cache..." && \
-     npm cache clean --force && \
-     sleep 10 && \
-     npm install --ignore-scripts) && \
-    npm cache clean --force
+# Use the locked dependency graph and install the target Electron runtime
+# explicitly so the container can start with the network disconnected.
+RUN npm ci --ignore-scripts && node node_modules/electron/install.js && npm cache clean --force
 
 # Rebuild native modules for Electron (requires GCC 13+ from trixie)
 RUN rm -rf node_modules/better-sqlite3/build || true && \
@@ -107,7 +96,7 @@ COPY printer-manager.js printer-discovery.js slicer-detect.js printer-management
 COPY ask-chatgpt.js shortcuts-lib.js printsilo-*.js ./
 COPY manifest.webmanifest sw.js pwa.js mobile-ui.js mobile-ui.css ./
 COPY server-bridge.js scan-worker.js scan-skip.js scan-ingest.js parse-worker.js mesh-worker-pool.js scheduled-backup.js missing-thumbnails-query.js primary-thumbnails-query.js delete-model-file.js flatten-3mf-stl.js thumbnail-worker.js ./
-COPY slicer-launch.js slicer-protocol.js library-context.js folder-tags.js stl-sanity.js thumbnail-skip.js ai-rate-limit.js support-logs.js support-webhook.json ./
+COPY slicer-launch.js slicer-protocol.js library-context.js folder-tags.js stl-sanity.js thumbnail-skip.js ai-rate-limit.js support-logs.js ./
 COPY helper/ ./helper/
 COPY preview-3mf-worker-node.js preview-cache.js threemf-loader-simple.js threemf-mesh-extract.js threemf-archive.js threemf-fast.js threemf-native.js ./
 COPY preview.js query-builder.js aitagging.js slicer.js guide.js search.js grid-refresh.js thumbnail-compress.js filament.js print-events.js print-history.js spoolman.js ./
@@ -120,8 +109,11 @@ COPY favicon.ico ./
 COPY *.png *.jpg *.bmp ./
 COPY guide/ ./guide/
 
+# This image only runs --server, which has no desktop updater IPC handlers.
+RUN sed -i '/src="printsilo-update-ui[.]js"/d' index.html
+
 # Fail the build if required app modules were omitted from COPY above
-RUN for f in db-repair.js bundle-keys.js zip-extract.js thumbnail-compress.js threemf-mesh-extract.js print-events.js folder-tree-lib.js mcp-server.js server-tls.js extension-inbox.js inbox-upload-lib.js sidebar-layout.js folder-tree.js extract-lys-preview.js extract-f3d-preview.js extract-chitubox-preview.js extract-voxl-preview.js parse-lys-geometry.js step-assembly.js manifest.webmanifest sw.js pwa.js mobile-ui.js mobile-ui.css theme.css refined.css notes-markdown.js notes-markdown.css dedup-preferred.js organize-library.js organize-library-ui.js organize-library.css printer-manager.js printer-discovery.js slicer-detect.js printer-management.js printer-management.css parts-stock.js parts-stock.css scheduled-backup.js missing-thumbnails-query.js primary-thumbnails-query.js delete-model-file.js scan-skip.js slicer-launch.js slicer-protocol.js helper/printventory-helper.js helper/install-bundle.js library-context.js folder-tags.js grid-refresh.js stl-sanity.js thumbnail-skip.js ai-rate-limit.js support-logs.js support-webhook.json input-dialog-preload.js input-dialog.html collections.js saved-searches.js parent-safety.js path-display.js semantic-search.js geometry-fingerprint.js query-builder-filters.js dedup-ignores.js move-detect.js soft-delete.js undo-stack.js print-stats.js print-queue.js gcode-index.js filament-cost.js maintenance-notify.js inbox-upload.js inbox-upload.css toast.js jobs-panel.js saved-searches-ui.js collections-ui.js print-queue-ui.js print-stats-ui.js feature-panels-ui.js; do \
+RUN for f in db-repair.js bundle-keys.js zip-extract.js thumbnail-compress.js threemf-mesh-extract.js print-events.js folder-tree-lib.js mcp-server.js server-tls.js extension-inbox.js inbox-upload-lib.js sidebar-layout.js folder-tree.js extract-lys-preview.js extract-f3d-preview.js extract-chitubox-preview.js extract-voxl-preview.js parse-lys-geometry.js step-assembly.js manifest.webmanifest sw.js pwa.js mobile-ui.js mobile-ui.css theme.css refined.css notes-markdown.js notes-markdown.css dedup-preferred.js organize-library.js organize-library-ui.js organize-library.css printer-manager.js printer-discovery.js slicer-detect.js printer-management.js printer-management.css parts-stock.js parts-stock.css scheduled-backup.js missing-thumbnails-query.js primary-thumbnails-query.js delete-model-file.js scan-skip.js slicer-launch.js slicer-protocol.js helper/printventory-helper.js helper/install-bundle.js library-context.js folder-tags.js grid-refresh.js stl-sanity.js thumbnail-skip.js ai-rate-limit.js support-logs.js input-dialog-preload.js input-dialog.html collections.js saved-searches.js parent-safety.js path-display.js semantic-search.js geometry-fingerprint.js query-builder-filters.js dedup-ignores.js move-detect.js soft-delete.js undo-stack.js print-stats.js print-queue.js gcode-index.js filament-cost.js maintenance-notify.js inbox-upload.js inbox-upload.css toast.js jobs-panel.js saved-searches-ui.js collections-ui.js print-queue-ui.js print-stats-ui.js feature-panels-ui.js; do \
       test -f "$f" || (echo "Missing required app file: $f" >&2; exit 1); \
     done
 
