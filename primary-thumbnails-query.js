@@ -1,7 +1,7 @@
 'use strict';
 
-/** One row or two of the detailed grid. Larger batches stall tag and detail IPC. */
-const PRIMARY_THUMBNAIL_BATCH_LIMIT = 8;
+/** Up to one viewport per IPC. Oversized images are handled separately. */
+const PRIMARY_THUMBNAIL_BATCH_LIMIT = 32;
 
 function uniqueFilePaths(filePaths, limit = PRIMARY_THUMBNAIL_BATCH_LIMIT) {
   if (!Array.isArray(filePaths)) return [];

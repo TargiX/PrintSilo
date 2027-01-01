@@ -135,6 +135,8 @@ if (process.platform === 'linux' && (process.env.APPIMAGE || process.env.APPDIR)
 // 3MF preview worker/caching
 const preview3mfWorkers = new Map();
 let lastPreview3mf = null;
+// v11 writes compact geometry and preserves the source mesh's edge policy.
+const PREVIEW_3MF_CACHE_VERSION = 'v11';
 const PREVIEW_3MF_MAX_FILE_SIZE_MB = Math.max(
   10,
   Number.parseInt(process.env.PRINTVENTORY_PREVIEW_3MF_MAX_FILE_SIZE_MB || '200', 10) || 200
@@ -149,7 +151,7 @@ const PREVIEW_3MF_MAX_DISK_CACHE_MB = Math.max(
 );
 
 function getPreview3mfCacheDir() {
-  return path.join(app.getPath('userData'), '3mf-preview-cache', 'v10');
+  return path.join(app.getPath('userData'), '3mf-preview-cache', PREVIEW_3MF_CACHE_VERSION);
 }
 
 function createPreview3mfWorker(workerPath) {
@@ -178,7 +180,130 @@ function formatPreview3mfError(error) {
 }
 
 const { createPreviewCache, forTransport: preview3mfForTransport } = require('./preview-cache');
-const preview3mfDisk = createPreviewCache(PREVIEW_3MF_MAX_DISK_CACHE_MB * 1024 * 1024);
+const cacheGB = 1000 ** 3;
+const diskLimits = [0, 1, 2, 5, 10];
+const preview3mfDisk = createPreviewCache(PREVIEW_3MF_MAX_DISK_CACHE_MB * 1024 * 1024, 2 * cacheGB);
+
+function configuredPreviewLimit() {
+  const value = Number(getSettingValueOr('previewDiskGB', '2'));
+  return diskLimits.includes(value) ? value : 2;
+}
+
+ipcMain.handle('preview-disk', async (_event, action, value) => {
+  const old = configuredPreviewLimit();
+  if (!['status', 'clear', 'save'].includes(action)) throw new Error('Invalid cache action');
+  const limit = action === 'save' ? value : old;
+  if (!diskLimits.includes(limit)) throw new Error('Invalid preview limit');
+  const clear = action === 'clear' || limit === 0;
+  if (clear) lastPreview3mf = null;
+  const dir = getPreview3mfCacheDir();
+  try {
+    const info = await preview3mfDisk.configure(dir, limit * cacheGB, clear);
+    if (limit !== old) db.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('previewDiskGB',?)").run(String(limit));
+    return info;
+  } catch (error) {
+    await preview3mfDisk.configure(dir, old * cacheGB).catch(() => {});
+    throw error;
+  }
+});
+
+// Reuse one idle worker. A rapid change of selection cancels the previous job.
+function createStlParser() {
+  let stlJob;
+  function parseBinaryPreview(file) {
+    if (stlJob?.busy) stlJob.stop();
+    if (!stlJob) {
+      const worker = new Worker(path.join(__dirname, 'stl-worker.js'));
+      const job = stlJob = {
+        stop(error) {
+          if (stlJob !== job) return;
+          stlJob = null;
+          clearTimeout(job.timer);
+          worker.terminate();
+          if (job.busy) job.reject(error || new Error('Preview cancelled'));
+        },
+        worker
+      };
+      worker.on('error', e => job.stop(e));
+      worker.on('exit', () => job.stop(new Error('STL worker exited')));
+      worker.on('message', ({ data, error }) => {
+        if (stlJob !== job) return;
+        job.busy = false;
+        clearTimeout(job.timer);
+        job.timer = setTimeout(() => job.stop(), 30000);
+        job.timer.unref();
+        if (error) job.reject(new Error(error));
+        else job.resolve(data);
+        job.resolve = job.reject = null;
+      });
+      worker.unref();
+    }
+    return new Promise((resolve, reject) => {
+      clearTimeout(stlJob.timer);
+      Object.assign(stlJob, { resolve, reject, busy: true });
+      stlJob.timer = setTimeout(() => stlJob?.stop(new Error('STL worker timeout')), 60000);
+      stlJob.worker.postMessage(file);
+    });
+  }
+  return parseBinaryPreview;
+}
+const parseBinaryPreview = createStlParser();
+// The thumbnail worker never supersedes the viewer's current selection.
+const tileParsers = [createStlParser(), createStlParser()];
+const availableParsers = tileParsers.slice();
+ipcMain.handle('tile-stl', async (_event, file) => {
+  if (isServerMode || process.platform !== 'darwin' || typeof file !== 'string' ||
+      !path.isAbsolute(file) || !/\.stl$/i.test(file) || file.includes('::')) return null;
+  const row = cachedPrepare('SELECT size FROM models WHERE filePath=? AND deleted_at IS NULL').get(file);
+  if (!row || row.size < 134 || row.size > 12 * 1024 ** 2 || (row.size-84)%50) return null;
+  const parse = availableParsers.pop();
+  if (!parse) return null;
+  try {
+    const stat = await fs.promises.stat(file);
+    return stat.isFile() && stat.size === row.size ? await parse(file) : null;
+  } finally { availableParsers.push(parse); }
+});
+
+function cardFile(key) {
+  if (!Array.isArray(key) || key.length !== 4 || key.some(v => typeof v !== 'string' && typeof v !== 'number')) return null;
+  const id = crypto.createHash('sha256').update(JSON.stringify(['grid1', ...key])).digest('hex');
+  return path.join(getPreview3mfCacheDir(),id+'.thumb');
+}
+ipcMain.handle('grid-cards', async (_, keys) => {
+  if (!Array.isArray(keys) || keys.length > 32) return [];
+  const values = await Promise.all(keys.map(key => {
+    const file = cardFile(key);
+    return file ? preview3mfDisk.card(file) : null;
+  }));
+  return values;
+});
+ipcMain.handle('grid-store', async (_, key, image) => {
+  const file = cardFile(key);
+  if (!file || typeof image !== 'string' || image.length > 262140 ||
+      !image.split('::').every(s => /^data:image\/(?:webp|jpeg|png);base64,[\w+/=]+$/.test(s))) return false;
+  return preview3mfDisk.storeCard(file,image);
+});
+
+ipcMain.handle('preview-stl', async (_event, file, rebuild = false) => {
+  if (isServerMode || process.platform !== 'darwin' || typeof file !== 'string' ||
+      !path.isAbsolute(file) || !/\.stl$/i.test(file) || file.includes('::')) return null;
+  const stat = await fs.promises.stat(file);
+  if (!stat.isFile() || stat.size < 1024 ** 2 || stat.size > 200 * 1024 ** 2 || (stat.size - 84) % 50) return null;
+  const epoch = preview3mfDisk.epoch();
+  const key = JSON.stringify(['stl1', file, stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs]);
+  const name = path.join(getPreview3mfCacheDir(), crypto.createHash('sha256').update(key).digest('hex') + '.bin');
+  // A verified source revision selects the path. Never accept a cache
+  // pathname supplied by the renderer. Avoid a second full mesh IPC copy.
+  if (!rebuild && preview3mfDisk.hasFile(name)) return { diskEntry: name };
+  if (!rebuild) {
+    const hit = await preview3mfDisk.read(name);
+    if (hit?.object?.type === 'STL') return hit.geometries[0].data;
+  }
+  const data = await parseBinaryPreview(file);
+  if (data) preview3mfDisk.schedule(name, { object: { type: 'STL' }, geometries: [{ data }] }, epoch);
+  return data;
+});
+
 
 function jsonStringifyForWs(payload) {
   return JSON.stringify(payload, (_key, value) => {
@@ -188,7 +313,6 @@ function jsonStringifyForWs(payload) {
     return value;
   });
 }
-const JSZip = require('jszip');
 const {
   extractZipEntryBuffer,
   findZipEntry,
@@ -264,7 +388,6 @@ function getExtensionsForFileTypeFilter(fileTypeValue) {
   return entry ? entry.extensions : [`.${lower}`];
 }
 const express = require('express');
-const WebSocket = require('ws');
 
 // GoatCounter usage reporting (gated by CollectUsage setting)
 const GOATCOUNTER_ENDPOINT = 'https://printventory.goatcounter.com/count';
@@ -1251,7 +1374,7 @@ ${bridgeCode}
   });
 
   // Create WebSocket server for IPC bridge
-  wss = new WebSocket.Server({
+  wss = new (require('ws').Server)({
     server: httpServer,
     // PrintSilo: the IPC bridge exposes every handler (settings, file operations);
     // refuse connections from other websites.
@@ -1580,7 +1703,7 @@ ${bridgeCode}
       args
     });
     wsClients.forEach(client => {
-      if (client.readyState === WebSocket.OPEN) {
+      if (client.readyState === require('ws').OPEN) {
         try {
           client.send(message);
         } catch (error) {
@@ -1610,6 +1733,21 @@ ${bridgeCode}
  * Serve the Electron desktop UI over http://127.0.0.1 so third-party scripts (e.g. Puter.js)
  * are not loaded from file://, which they reject and replace with an intrusive error page.
  */
+async function desktopAssets(dir) {
+  const read = name => fs.promises.readFile(path.join(dir,name),'utf8');
+  const names = ['three.min','STLLoader','3MFLoader','OBJLoader','PLYLoader','OrbitControls','fflate.min'];
+  const tags = names.map(name => '<script src="vendor/' + name + '.js"></script>');
+  const [original,...scripts] = await Promise.all([read('index.html'), ...names.map(name => read('vendor/'+name+'.js'))]);
+  if (!tags.every(t => original.includes(t))) return null;
+  let html = original.replace(tags[0], '<link rel="preload" as="script" href="renderer.js">\n' +
+    '<script defer src="/desktop-viewer.js"></script>');
+  for (const tag of tags.slice(1)) html = html.replace(tag,'');
+  // Preserve execution order and DOMContentLoaded handlers for secondary panels.
+  html = html.replace(/<script src="(vendor\/chart\.umd|preview|organize-library-ui|filament|printer-management|parts-stock|print-history)\.js">/g,
+    '<script defer src="$1.js">');
+  return {html, viewer:scripts.join('\n;\n')};
+}
+
 function startElectronUiServer() {
   if (electronUiServer && electronUiPort) {
     return Promise.resolve(electronUiPort);
@@ -1617,6 +1755,32 @@ function startElectronUiServer() {
 
   const expressApp = express();
   const appDir = __dirname;
+  // Serve the fixed critical scripts directly during startup. Keep the normal
+  // static middleware for later navigations and for any failed reads.
+  const early = new Map();
+  for (const name of ['renderer.js','search.js','grid-refresh.js','preview.js','refined.css']) {
+    early.set('/' + name, fs.promises.readFile(path.join(appDir,name)).catch(() => null));
+  }
+  setTimeout(() => early.clear(), 4000).unref();
+  expressApp.use(async (req,res,next) => {
+    if (req.method !== 'GET' || !early.has(req.path)) return next();
+    const bytes = await early.get(req.path);
+    if (!bytes) return next();
+    res.set('Cache-Control','no-cache').type(path.extname(req.path)).send(bytes);
+  });
+  const assets = desktopAssets(appDir).catch(error => {
+    console.warn('Using original desktop scripts:',error.message);
+    return null;
+  });
+  for (const route of ['/', '/desktop-viewer.js']) {
+    expressApp.get(route, async (_req,res,next) => {
+      const bundle = await assets;
+      if (!bundle) return next();
+      res.set('Cache-Control','no-cache');
+      if (route === '/') res.type('html').send(bundle.html);
+      else res.type('application/javascript').send(bundle.viewer);
+    });
+  }
 
   expressApp.use(express.json({ limit: '50mb' }));
   registerPuterAiProxyRoute(expressApp);
@@ -1707,7 +1871,7 @@ function stopHttpServer() {
       console.log(`Closing ${wsClients.size} WebSocket connection(s)...`);
       wsClients.forEach((ws) => {
         try {
-          if (ws.readyState === WebSocket.OPEN) {
+          if (ws.readyState === require('ws').OPEN) {
             ws.close(1000, 'Server restarting');
           }
         } catch (error) {
@@ -3400,6 +3564,10 @@ if (!gotTheLock) {
         return;
       }
 
+      if (!isScheduledBackupRun) {
+        preview3mfDisk.configure(getPreview3mfCacheDir(), configuredPreviewLimit() * cacheGB)
+          .catch(error => console.warn('Preview quota unavailable:', error.message));
+      }
       // Reset the version check flag on startup
       cachedPrepare('UPDATE settings SET value = ? WHERE key = ?').run('false', 'versionCheckPerformedOnStartup');
 
@@ -3503,15 +3671,16 @@ if (!gotTheLock) {
         createApplicationMenu();
 
         // Version check after first window paint (HTTPS can block for seconds)
-        setImmediate(() => {
+        setTimeout(() => {
           checkForUpdates().catch((updateError) => {
             console.error('Error checking version on startup:', updateError);
           });
-        });
+        }, 2200).unref();
 
         scheduleBackgroundThumbnailCompression('startup');
       }
 
+      startLibraryWatcher();
       setTimeout(verifyDatabaseIntegrity, 3000);
       armScheduledBackups();
       
@@ -3519,9 +3688,9 @@ if (!gotTheLock) {
 
       // Track application usage after initialization (skip in server mode; do not block ready)
       if (!isServerMode) {
-        setImmediate(() => {
+        setTimeout(() => {
           trackAppUsage().catch((e) => console.error('trackAppUsage:', e));
-        });
+        }, 2500).unref();
       }
     } catch (error) {
       console.error('Error during app initialization:', error);
@@ -3628,7 +3797,7 @@ function initializeDatabase() {
       )`).run();
       
       // Create indexes for better performance
-      cachedPrepare('CREATE INDEX IF NOT EXISTS idx_models_filepath ON models(filePath)').run();
+
       cachedPrepare('CREATE INDEX IF NOT EXISTS idx_models_filename ON models(fileName)').run();
       cachedPrepare('CREATE INDEX IF NOT EXISTS idx_models_designer ON models(designer)').run();
       cachedPrepare('CREATE INDEX IF NOT EXISTS idx_tags_name ON tags(name)').run();
@@ -3664,7 +3833,7 @@ function initializeDatabase() {
       cachedPrepare('CREATE INDEX IF NOT EXISTS idx_models_parentmodel ON models(parentModel)').run();
       cachedPrepare('CREATE INDEX IF NOT EXISTS idx_models_printed ON models(printed)').run();
       cachedPrepare('CREATE INDEX IF NOT EXISTS idx_models_hash ON models(hash)').run();
-      cachedPrepare('CREATE INDEX IF NOT EXISTS idx_models_thumbnail ON models(thumbnail)').run();
+
       
       // Composite indexes for common query patterns
       cachedPrepare('CREATE INDEX IF NOT EXISTS idx_models_designer_filename ON models(designer, fileName)').run();
@@ -3710,6 +3879,12 @@ function initializeDatabase() {
       ensurePageIndex(db);
     } catch (error) {
       console.warn('Optional catalog indexes unavailable, using regular queries:', error.message);
+    }
+    const catalogPerf = require('./catalog-performance');
+    for (const setup of [catalogPerf.optimizeIndexes, catalogPerf.trackCatalog, catalogPerf.ensureSearch,
+      ...(!isServerMode && !isScheduledBackupRun && process.platform === 'darwin' ? [catalogPerf.ensureGridStamp] : [])]) {
+      try { setup(db); }
+      catch (error) { console.warn('Optional catalog optimization unavailable:', setup.name, error.message); }
     }
     gcodeIndex.ensureSchema(db);
     filamentCost.ensureSchema(db);
@@ -4125,6 +4300,8 @@ ipcMain.handle('send-support-logs', async (_event, payload = {}) => {
 });
 
 async function createWindow() {
+  try { prepareStartupPage(); }
+  catch (error) { console.warn('Startup prefetch skipped:', error.message); }
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
   mainWindow = new BrowserWindow({
     width: Math.min(1600, width),
@@ -5105,7 +5282,66 @@ function stlHomeExcludeDirectoriesForScan(directoryPath, options) {
 }
 
 // Update the scan-directory handler to use a more efficient scanning process
-async function scanDirectoryHandler(event, directoryPath, options = {}) {
+// Keep at most one in-memory listing. Never reuse after a restart, an
+// incomplete scan, a different root, 10 minutes or three incremental runs.
+let lastWalk = null;
+// A private option (not serializable via IPC) distinguishes a verified
+// background pass from an explicit user scan. Serialize library writers.
+const watchRequest = Symbol('watchRequest');
+let libraryWatcher;
+let watchTimer;
+let scanTail = Promise.resolve();
+function scanDirectoryHandler(event, directoryPath, options = {}) {
+  const job = scanTail.then(() => runDirectoryScan(event, directoryPath, options));
+  scanTail = job.catch(() => {});
+  return job;
+}
+
+function startLibraryWatcher() {
+  if (process.platform !== 'darwin' || isServerMode || !PRINTSILO_FORK ||
+      process.env.PRINTSILO_DISABLE_WATCH === '1' || process.env.PRINTVENTORY_TEST_SCAN_PATH) return;
+  let events;
+  try { events = require('fsevents'); }
+  catch (error) { console.warn('FSEvents not loaded, using periodic checks:', error.message); }
+  const { createWatch } = require('./library-watch');
+  libraryWatcher = createWatch({ events, async reconcile(root, paths, valid) {
+    if (!db?.open || !await valid()) throw new Error('Root unavailable');
+    const result = await scanDirectoryHandler(null, root, {
+      [watchRequest]: { paths, valid, connection: db }, fullScan: true,
+      compact: true, isStlHomeScan: readStlHomeDirectories().includes(root)
+    });
+    if (result.incomplete) throw new Error('Incomplete background pass');
+    if (result.changed && mainWindow && !mainWindow.isDestroyed())
+      mainWindow.webContents.send('library-updated');
+  } });
+  let running = false;
+  const sync = async () => {
+    if (running || !db?.open) return;
+    running = true;
+    try {
+      // Historical paths can outlive their library. Only monitor active
+      // configured roots or the last manually scanned library.
+      const last = getSettingValueOr('directoryPath', '');
+      const dirs = readStlHomeDirectories();
+      if (last && readScannedDirectorySetting().includes(last)) dirs.push(last);
+      await libraryWatcher.sync(dirs);
+    } catch (error) { console.warn('Library watcher:', error.message); }
+    finally { running = false; }
+  };
+  sync();
+  watchTimer = setInterval(sync, 30000);
+  watchTimer.unref();
+  app.once('before-quit', () => { clearInterval(watchTimer); libraryWatcher.close(); });
+}
+
+async function runDirectoryScan(event, directoryPath, options = {}) {
+  const background = options[watchRequest];
+  const guard = async () => {
+    if (background && (background.connection !== db || !db?.open || !await background.valid()))
+      throw new Error('Library changed during scan');
+  };
+  await guard();
+
   try {
     // Validate UNC path in server mode
     try {
@@ -5114,7 +5350,7 @@ async function scanDirectoryHandler(event, directoryPath, options = {}) {
       throw new Error(validationError.message);
     }
     
-    rememberScannedDirectory(directoryPath);
+    if (!background) rememberScannedDirectory(directoryPath);
     debugLog('Starting directory scan:', directoryPath);
     const maxFileSize = await getMaxFileSize();
     const excludeDirectories = stlHomeExcludeDirectoriesForScan(directoryPath, options);
@@ -5189,12 +5425,18 @@ async function scanDirectoryHandler(event, directoryPath, options = {}) {
         return;
       }
       
+      const reuse = !options.fullScan && lastWalk?.root === directoryPath &&
+        lastWalk.runs < 3 && Date.now() - lastWalk.started < 600000;
+      const prior = reuse ? lastWalk : null;
+      lastWalk = null;
+      const started = prior?.started || Date.now();
       const worker = new Worker(workerPath);
       let walkFinished = false;
       const notifyScan = (channel, info) => {
         if (event?.sender && !event.sender.isDestroyed?.()) event.sender.send(channel, info);
       };
 
+      let changed = false;
       const updateExisting = prepareScanUpdate(db);
 
       const insertNew = db.prepare(`
@@ -5227,28 +5469,51 @@ async function scanDirectoryHandler(event, directoryPath, options = {}) {
         return new Date().toISOString();
       };
 
-      const ingestFileBatch = (batch) => enqueueIngest(() => {
-        if (!batch || batch.length === 0) return;
-
+      // Pipeline path lookups with Rust, keeping provisional data out of SQLite.
+      const staged = [];
+      const revision = () => require('./catalog-performance').revision(db);
+      let stagedRevision;
+      function lookupBatch(batch) {
         const unknown = [];
         for (const file of batch) {
           if (!ingestState.existingFilePaths.has(file.filePath)) {
             unknown.push(file.filePath);
           }
         }
+        const existingRows = new Map();
         const existenceCheckBatchSize = 500;
         for (let i = 0; i < unknown.length; i += existenceCheckBatchSize) {
           const pathBatch = unknown.slice(i, i + existenceCheckBatchSize);
           const placeholders = pathBatch.map(() => '?').join(',');
-          const existing = cachedPrepare(`SELECT filePath FROM models WHERE filePath IN (${placeholders})`).all(...pathBatch);
-          existing.forEach(row => ingestState.existingFilePaths.add(row.filePath));
+          const existing = cachedPrepare(`SELECT filePath, size, modifiedDate, bundleKey, bundleLabel, bundleKind
+            FROM models WHERE filePath IN (${placeholders})`).all(...pathBatch);
+          for (const row of existing) {
+            existingRows.set(row.filePath, row);
+          }
         }
 
+        return existingRows;
+      }
+      const ingestFileBatch = (batch, preloaded) => enqueueIngest(async () => {
+        if (background) await guard();
+        if (!batch || batch.length === 0) return;
+
+        const existingRows = preloaded || lookupBatch(batch);
+        for (const key of existingRows.keys()) ingestState.existingFilePaths.add(key);
         db.transaction(() => {
           for (const file of batch) {
             const bundle = deriveBundleFromFilePath(file.filePath);
             const modifiedDate = fileModifiedIso(file);
             if (ingestState.existingFilePaths.has(file.filePath)) {
+              const row = existingRows.get(file.filePath);
+              existingRows.delete(file.filePath);
+              if (row && !file.hash && row.size === file.size && row.modifiedDate === modifiedDate &&
+                  row.bundleKey === (bundle.bundleKey || null) && row.bundleLabel === (bundle.bundleLabel || null) &&
+                  row.bundleKind === (bundle.bundleKind || null)) {
+                ingestState.files.push(file);
+                continue;
+              }
+              changed = true;
               updateExisting.run({
                 filePath: file.filePath, hash: file.hash || '', size: file.size, modifiedDate,
                 bundleKey: bundle.bundleKey || null, bundleLabel: bundle.bundleLabel || null,
@@ -5289,23 +5554,51 @@ async function scanDirectoryHandler(event, directoryPath, options = {}) {
           notifyScan('scan-progress', {
             processed: message.processed
           });
+        } else if (message.type === 'stage') {
+          try {
+            if (background && background.connection !== db) throw Error('Library changed');
+            if (!staged.length) stagedRevision = revision();
+            staged.push([message.files, lookupBatch(message.files)]);
+          } catch (err) {
+            worker.terminate();
+            reject(err);
+          }
+        } else if (message.type === 'discard') {
+          staged.length = 0;
         } else if (message.type === 'batch') {
           ingestFileBatch(message.files);
         } else if (message.type === 'done') {
           walkFinished = true;
           try {
+            if (staged.length && message.result.engine === 'rust') {
+              await guard();
+              const valid = stagedRevision === revision();
+              for (const [batch, rows] of staged) ingestFileBatch(batch, valid ? rows : null);
+              staged.length = 0;
+            }
             if (Array.isArray(message.result?.files) && message.result.files.length > 0) {
               ingestFileBatch(message.result.files);
             }
             await ingestChain;
+            await guard();
+            if (!message.result.incomplete && message.result.listing) {
+              lastWalk = { root: directoryPath, started, runs: (prior?.runs || 0) + 1, listing: message.result.listing };
+              debugLog('Unchanged directories reused:', message.result.reusedDirs);
+              delete message.result.listing;
+            }
 
             // The worker does not hash files. Match moves once, with the full
             // set of new paths and the existing hash/size/name matching rules.
-            const pendingMissing = message.result.incomplete ? [] : await collectMissing(db, directoryPath, {
+            const pendingMissing = message.result.incomplete || background?.paths ? [] : await collectMissing(db, directoryPath, {
               seen: ingestState.existingFilePaths, excludeDirectories, excludeNames: getScanExcludeNames()
             });
 
             // PrintSilo: files that came back or moved get their tags, notes and prints again.
+            await guard();
+            // A suddenly empty mount, mass disappearance or changed exclusions
+            // require a manual scan before moving any data to Missing.
+            if (background && (!ingestState.files.length || pendingMissing.length > 100 ||
+                pendingMissing.some(row => row.reason !== 'missing'))) pendingMissing.length = 0;
             let found = { back: 0, moved: 0 };
             try {
               found = await printsiloMissing.afterScan(db, {
@@ -5335,7 +5628,9 @@ async function scanDirectoryHandler(event, directoryPath, options = {}) {
               const unmounted = process.platform === 'linux' && !files.length && pendingMissing.every(f => f.reason === 'missing');
               let missing = 0;
               if (pendingMissing.length > 0 && !unmounted) {
+                await guard();
                 missing = await removeNonExistentFiles(directoryPath, window, excludeDirectories, pendingMissing);
+                if (missing) changed = true;
               }
               if (missing > 0 || found.back || found.moved) {
                 try {
@@ -5363,9 +5658,23 @@ async function scanDirectoryHandler(event, directoryPath, options = {}) {
               }
             }
 
-            resolve({ files, totalFiles, newFilesCount, skippedDueToSize });
+            if (files.length > 3000 && options.compact && !isServerMode) {
+              try { require('./catalog-performance').ensureReadyIndex(db); }
+              catch (err) { console.warn('Using original thumbnail count:',err.message); }
+            }
+            if (background) {
+              resolve({ changed: !!(changed || newFilesCount || found.back || found.moved),
+                incomplete: message.result.incomplete });
+              return;
+            }
+            const response = options.compact === true && !isServerMode
+              ? require('./scan-summary').scanSummary(db, files, 80, true) : { files };
+            resolve({ ...response, totalFiles, newFilesCount, skippedDueToSize,
+              incomplete: !!message.result.incomplete, engine: message.result.engine || 'js' });
 
             scheduleBackgroundHashGeneration('scan-directory');
+            // scanAndRenderDirectory already refreshes after a foreground scan.
+            if (response.compact && options.refreshInRenderer) return;
 
             // Send refresh-grid event to update the UI after scanning completes
             // Use setTimeout to ensure the promise resolves first and database is fully updated
@@ -5467,7 +5776,14 @@ async function scanDirectoryHandler(event, directoryPath, options = {}) {
       }
       
       worker.postMessage({ 
-        directoryPath, 
+        directoryPath,
+        streaming: true,
+        focusPaths: background?.paths,
+        nativeScanner: !background?.paths && process.platform === 'darwin' && process.env.PRINTSILO_SCAN_ENGINE !== 'js'
+          ? (path.basename(__dirname) === 'app.asar'
+            ? path.join(path.dirname(__dirname), 'printsilo-scan')
+            : path.join(__dirname, 'native/mesh3mf/dist/printsilo-scan')) : null,
+        snapshot: !background && !options.fullScan && process.platform === 'darwin' ? { previous: prior?.listing } : null,
         maxFileSize, 
         enableZipArchives,
         scanExtensions,
@@ -6350,12 +6666,23 @@ function sqlAndFilterConditions(conditions) {
   return ` AND ${conditions.join(' AND ')}`;
 }
 
-const getModelsFilteredHandler = async (event, filters) => {
+// Preserve the complete order and grouping keys for range selection and jumps.
+// Only visible cards need the remaining fields (including notes and hashes).
+const catalogOutline = [
+  'models.id', 'models.filePath', 'models.fileName', 'models.parentModel',
+  'models.bundleKey', 'models.bundleLabel', 'models.bundleKind', 'models.printed',
+  'models.designer', 'models.license', 'models.source', 'models.rating', 'models.favorite',
+  'models.isNew', 'models.size', '1 AS _outline'
+].join(', ');
+
+const fastCatalog = Symbol('fastCatalog');
+const getModelsFilteredHandler = async (event, filters, outline = false, mode) => {
   try {
     debugLog('getModelsFiltered called with filters:', filters);
 
     const { conditions, params } = buildModelFilterConditions(filters);
 
+    require('./catalog-performance').narrowSearch(db, filters, conditions, params);
     // Build WHERE clause
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     
@@ -6431,7 +6758,7 @@ const getModelsFilteredHandler = async (event, filters) => {
     // places between refreshes.
     if (orderClause) orderClause += ', models.id ASC';
     
-    const selectCols = MODEL_LIST_COLUMNS_QUALIFIED;
+    const selectCols = outline === true ? catalogOutline : MODEL_LIST_COLUMNS_QUALIFIED;
 
     // Execute query (optional limit/offset for progressive load when clearing filters in Server/Docker)
     // SQLite requires LIMIT when using OFFSET; use a large limit when only offset is set
@@ -6463,6 +6790,19 @@ const getModelsFilteredHandler = async (event, filters) => {
       // per page on a library with embedded thumbnails.
       query = `SELECT ${selectCols} FROM (SELECT models.id AS page_id FROM models ${whereClause} ${orderClause}${pageClause}) AS page JOIN ${pageSource(db)} ON models.id = page.page_id ${orderClause}`;
     }
+    if (mode === fastCatalog && indexedOrder && filters.progressive &&
+        ((outline === true && limit === 8000) || (!outline && limit === 500 && !offset))) {
+      const entry = startupPage;
+      if (!outline && event && entry && entry.sort === sortOption) {
+        await entry.ready;
+        if (entry.page && startupValid(entry) && event.sender === mainWindow?.webContents) {
+          startupPage = null;
+          if (!entry.covers) return entry.page;
+          return {page:entry.page, token:entry.token, hit:true};
+        }
+      }
+      return readGridPage(query, params, outline, sortOption, limit, offset || 0, event === null);
+    }
     const models = ids ? db.prepare(query).all(JSON.stringify(ids)) : db.prepare(query).all(...params);
 
     debugLog('Returning filtered models:', models.length);
@@ -6472,6 +6812,118 @@ const getModelsFilteredHandler = async (event, filters) => {
     throw error;
   }
 };
+// One speculative page per desktop window. Only an identical unfiltered
+// query can consume it, and only while the SQLite stamp and quota still match.
+let startupPage = null;
+function prepareStartupPage() {
+  startupPage = null;
+  const stamp = require('./catalog-performance').gridStamp(db);
+  if (!stamp) return;
+  const sort = db.prepare("SELECT value FROM settings WHERE key='sortOption'").pluck().get() || 'date-desc';
+  if (!['date-desc','dateadded-asc'].includes(sort)) return;
+  const entry = {source:db, stamp, sort, epoch:preview3mfDisk.epoch(), token:crypto.randomUUID()};
+  startupPage = entry;
+  entry.ready = getModelsFilteredHandler(null, {sortOption:sort, limit:500, progressive:true}, false, fastCatalog)
+    .then(result => {
+      if (!startupValid(entry)) return;
+      if (typeof result === 'string') entry.page = result;
+      else if (result?.front) {
+        entry.page = result.page;
+        entry.covers = require('./catalog-performance').packCovers(result.front);
+      }
+    }).catch(error => console.warn('Startup page unavailable:',error.message));
+  setTimeout(() => { if (startupPage === entry) startupPage = null; }, 5000).unref();
+}
+function startupValid(entry) {
+  return entry === startupPage && db === entry.source && entry.epoch === preview3mfDisk.epoch() &&
+    entry.stamp === require('./catalog-performance').gridStamp(db);
+}
+ipcMain.handle('startup-covers', async event => {
+  const entry = startupPage;
+  if (!entry || event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return null;
+  await entry.ready;
+  return entry.covers && startupValid(entry) ? {token:entry.token,covers:entry.covers} : null;
+});
+
+async function readGridPage(query, params, outline, sort, limit, offset, prefetch = false) {
+  const source = db;
+  const { gridStamp } = require('./catalog-performance');
+  const stamp = offset < 130000 && (!offset || offset % 8000 === 500) && gridStamp(source);
+  const epoch = preview3mfDisk.epoch();
+  const valid = () => source === db && epoch === preview3mfDisk.epoch() && gridStamp(source) === stamp;
+  const slot = JSON.stringify(['grid1',source.name,sort,limit,offset,outline]);
+  const file = stamp && path.join(getPreview3mfCacheDir(), crypto.createHash('sha256').update(slot).digest('hex') + '.grid');
+  const prefix = stamp + (outline ? '\n' : ':covers2\n');
+  const cached = file && await preview3mfDisk.card(file).catch(() => null);
+  const hit = !!cached && cached.startsWith(prefix) && valid();
+  if (source !== db) throw Error('Library changed');
+  function save(text) {
+    if (file && valid()) preview3mfDisk.storeCard(file, prefix + text, epoch)
+      .catch(error => console.warn('Grid cache write:', error.message));
+  }
+  if (outline) {
+    if (hit) return {tuples: cached.slice(prefix.length), hit};
+    const tuples = JSON.stringify(source.prepare(query).raw(true).all(...params));
+    save(tuples);
+    return {tuples, hit:false};
+  }
+  // Fetch mutable fields directly. The snapshot contains only identity and cover data.
+  const rows = source.prepare(query).all(...params);
+  if (hit) return {page:JSON.stringify(rows), front:cached.slice(prefix.length), hit};
+  if (file && rows.length) {
+    const cards = rows.slice(0,50).map(({id,filePath,fileName}) => ({id,filePath,fileName}));
+    function snapshot() {
+      if (!valid()) return;
+      try {
+        const {thumbs} = loadPrimaryThumbnailsBatch(cards.map(c => c.filePath));
+        require('./catalog-performance').fillCoverGaps(source, cards, thumbs);
+        const front = JSON.stringify(cards.map(c => ({...c, image:thumbs[c.filePath]})));
+        if (Buffer.byteLength(front) > 6 * 1024 * 1024 - 64 || !valid()) return;
+        save(front);
+        return front;
+      } catch (error) { console.warn('Grid snapshot:',error.message); }
+    }
+    // On a cold launch the window is still being constructed. Reuse this
+    // work immediately instead of queueing competing thumbnail queries.
+    if (prefetch) {
+      const front = snapshot();
+      if (front) return {page:JSON.stringify(rows),front,hit:false};
+    } else {
+      setTimeout(snapshot, 1300).unref();
+    }
+  }
+  return JSON.stringify(rows);
+}
+
+ipcMain.handle('catalog-fast', async (event, filters, outline) => {
+  const result = await getModelsFilteredHandler(event, filters, outline === true, fastCatalog);
+  return Array.isArray(result) ? JSON.stringify(result) : result;
+});
+ipcMain.handle('catalog-groups', (_event, keys) => {
+  if (!Array.isArray(keys) || !keys.length || keys.length > 100000) return null;
+  const ends = new Uint32Array(keys.length);
+  let size = 0;
+  for (let i = 0; i < keys.length; i++) {
+    if (typeof keys[i] !== 'string' || !keys[i]) return null;
+    size += Buffer.byteLength(keys[i]);
+    if (size > 8388608) return null;
+    ends[i] = size;
+  }
+  const leaders = new Uint32Array(keys.length);
+  const native = require('./threemf-native').load();
+  return native?.catalogGroups?.(Buffer.from(keys.join('')), ends, leaders) === 0 ? leaders : null;
+});
+ipcMain.handle('catalog-page', async (event, filters, outline) => {
+  const rows = await getModelsFilteredHandler(event, filters, outline);
+  return JSON.stringify(rows);
+});
+ipcMain.handle('catalog-details', (_event, ids) => {
+  if (!Array.isArray(ids) || ids.length > 1000 || !ids.every(Number.isSafeInteger))
+    throw new TypeError('Invalid catalog detail page');
+  return JSON.stringify(db.prepare(`SELECT ${MODEL_LIST_COLUMNS_QUALIFIED}
+    FROM json_each(?) AS page JOIN ${pageSource(db)} ON models.id = page.value
+    WHERE models.deleted_at IS NULL`).all(JSON.stringify(ids)));
+});
 ipcMain.handle('get-models-filtered', getModelsFilteredHandler);
 ipcHandlerRegistry.set('get-models-filtered', getModelsFilteredHandler);
 
@@ -7389,6 +7841,13 @@ const getSettingHandler = async (event, key) => {
     return null;
   }
 };
+ipcMain.handle('get-settings-batch', (_event, keys) => {
+  if (!Array.isArray(keys) || keys.length > 256 || keys.some(k => typeof k !== 'string'))
+    throw new Error('Invalid settings batch');
+  const values = new Map(db.prepare('SELECT key,value FROM settings WHERE key IN (SELECT value FROM json_each(?))')
+    .all(JSON.stringify(keys)).map(row => [row.key, row.value]));
+  return keys.map(key => values.get(key) || null);
+});
 ipcMain.handle('get-setting', getSettingHandler);
 ipcHandlerRegistry.set('get-setting', getSettingHandler);
 
@@ -12226,7 +12685,7 @@ async function extract3MFMetadata(filePath) {
     }
     
     // Use JSZip to extract the 3MF file (which is a zip file)
-    const zip = new JSZip();
+    const zip = new (require('jszip'))();
     let contents;
     try {
       contents = await zip.loadAsync(data);
@@ -12318,7 +12777,7 @@ ipcMain.handle('get3MFImages', async (event, filePath, options = {}) => {
     }
     
     // Use JSZip to extract the 3MF file (which is a zip file)
-    const zip = new JSZip();
+    const zip = new (require('jszip'))();
     let contents;
     try {
       contents = await zip.loadAsync(data);
@@ -12845,7 +13304,7 @@ ipcMain.handle('get3MFSTL', async (event, filePath) => {
       return null;
     }
     
-    const zip = new JSZip();
+    const zip = new (require('jszip'))();
     let contents;
     try {
       contents = await zip.loadAsync(data);
@@ -12942,7 +13401,7 @@ function checkPreview3mfSize(size) {
   }
 }
 
-const parse3mfPreviewHandler = async (event, filePath, requestId) => {
+const parse3mfPreviewHandler = async (event, filePath, requestId, knownRevision) => {
   if (Array.isArray(filePath)) filePath = filePath[0];
   if (typeof filePath !== 'string') {
     throw new Error(`parse-3mf-preview: filePath must be a string, received ${typeof filePath}`);
@@ -12969,11 +13428,16 @@ const parse3mfPreviewHandler = async (event, filePath, requestId) => {
 
     // Use the source archive's revision, not the mtime of a temporary extraction.
     const target = process.env.PRINTVENTORY_PREVIEW_3MF_TARGET_TRIANGLES || '';
-    const cacheKey = `v10|${filePath}|${stat.size}|${stat.mtimeMs}|${target}|${PREVIEW_3MF_MAX_FILE_SIZE_MB}`;
-    if (lastPreview3mf?.key === cacheKey) return lastPreview3mf.json;
-
+    const cacheKey = `${PREVIEW_3MF_CACHE_VERSION}|${filePath}|${stat.dev}|${stat.ino}|${stat.size}|${stat.mtimeMs}|${stat.ctimeMs}|${target}|${PREVIEW_3MF_MAX_FILE_SIZE_MB}`;
     const hash = crypto.createHash('sha256').update(cacheKey).digest('hex');
+    // A desktop viewer can retain one payload. Always stat the source before
+    // confirming it, including the outer ZIP, even if the previous request hit.
+    const conditional = !isServerMode && typeof knownRevision === 'string';
+    if (conditional && knownRevision === hash) return { revision: hash, unchanged: true };
+    const reply = json => conditional ? { revision: hash, json } : json;
+    if (lastPreview3mf?.key === cacheKey) return reply(lastPreview3mf.json);
     const cachePath = path.join(getPreview3mfCacheDir(), hash + '.bin');
+    const epoch = preview3mfDisk.epoch();
     let json = await preview3mfDisk.read(cachePath);
     checkCancelled();
     if (!json) {
@@ -12988,10 +13452,10 @@ const parse3mfPreviewHandler = async (event, filePath, requestId) => {
         }
       });
       checkCancelled();
-      preview3mfDisk.schedule(cachePath, json);
+      preview3mfDisk.schedule(cachePath, json, epoch);
     }
     lastPreview3mf = { key: cacheKey, json: preview3mfForTransport(json, isServerMode) };
-    return lastPreview3mf.json;
+    return reply(lastPreview3mf.json);
   } finally {
     if (preview3mfWorkers.get(requestId) === request) preview3mfWorkers.delete(requestId);
   }

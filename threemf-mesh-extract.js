@@ -12,14 +12,16 @@
  */
 
 (function (root, factory) {
-  const exported = factory();
+  const fast = typeof module === 'object' && module.exports && typeof require === 'function'
+    ? require('./threemf-fast.js') : root?.ThreeMFFast;
+  const exported = factory(fast);
   if (typeof module === 'object' && module.exports) {
     module.exports = exported;
   }
   if (root) {
     root.ThreeMFMeshExtract = exported;
   }
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (fast) {
 
 function readEnvInt(name, fallback) {
   try {
@@ -233,15 +235,23 @@ function listMeshBodies(xmlText) {
 /**
  * Extract full mesh geometry (no sampling). Processes each <mesh> separately.
  */
+function readMeshBody(meshBody) {
+  const quick = fast?.scanBody(meshBody);
+  if (quick) return { ...quick, sourceTriangles: quick.indices.length / 3 };
+  const positions = parseVerticesFast(meshBody);
+  if (positions.length === 0) return null;
+  const { indices, paints, sourceTriangles } = extractTrianglesFromMeshBody(meshBody);
+  return { positions, indices, paints, sourceTriangles };
+}
+
 function extractMeshFromXml(xmlText) {
   const chunks = [];
   let sourceTriangles = 0;
   for (const meshBody of listMeshBodies(xmlText)) {
-    const positions = parseVerticesFast(meshBody);
-    if (positions.length === 0) continue;
-    const tri = extractTrianglesFromMeshBody(meshBody);
-    sourceTriangles += tri.sourceTriangles;
-    if (tri.keptTriangles > 0) chunks.push({ positions, indices: tri.indices, paints: tri.paints });
+    const mesh = readMeshBody(meshBody);
+    if (!mesh) continue;
+    sourceTriangles += mesh.sourceTriangles;
+    if (mesh.indices.length) chunks.push(mesh);
   }
   const merged = mergeMeshBuffers(chunks);
   return { ...merged, sourceTriangles, keptTriangles: merged.indices.length / 3 };
@@ -292,6 +302,11 @@ function clusterMesh(positions, indices, cellSize, bounds) {
   // one-based IDs. Float64 preserves the original accumulation and rounding.
   const dense = Number.isSafeInteger(cellCount) && cellCount > 0 &&
     cellCount <= Math.min(10000000, vertCount * 64) && vertCount <= 4000000;
+  if (fast?.native && Number.isSafeInteger(cellCount) && cellCount > 0 && vertCount <= 4000000) {
+    const grid = Float64Array.of(minX, minY, minZ, invXY, invZ, dimX, dimY);
+    const clustered = fast.native.cluster(positions, indices, grid, cellCount, !dense);
+    if (clustered) return clustered;
+  }
   const cells = dense ? new Uint32Array(cellCount) : null;
   const sparse = new Map();
   const sums = dense ? new Float64Array(Math.min(cellCount + 1, vertCount) * 4) : [];
@@ -387,7 +402,7 @@ function remapTriangles(indices, remap) {
 /**
  * Reduce mesh to roughly targetTriangles with solid surfaces.
  */
-function simplifyForPreview(positions, indices, targetTriangles = PREVIEW_3MF_TARGET_TRIANGLES) {
+function simplifyForPreview(positions, indices, targetTriangles = PREVIEW_3MF_TARGET_TRIANGLES, shared = null) {
   const sourceTriangles = indices.length / 3;
   if (sourceTriangles <= targetTriangles || sourceTriangles === 0) {
     return {
@@ -399,7 +414,7 @@ function simplifyForPreview(positions, indices, targetTriangles = PREVIEW_3MF_TA
     };
   }
 
-  const bounds = computeBounds(positions);
+  const bounds = shared ? (shared.bounds ||= computeBounds(positions)) : computeBounds(positions);
   const { minX, minY, minZ, maxX, maxY, maxZ } = bounds;
   const sx = Math.max(maxX - minX, 1e-6);
   const sy = Math.max(maxY - minY, 1e-6);
@@ -485,12 +500,10 @@ function extractAllMeshesAsParts(modelXmlParts, targetTriangles = PREVIEW_3MF_TA
 
   for (const xml of modelXmlParts) {
     for (const meshBody of listMeshBodies(xml)) {
-      const positions = parseVerticesFast(meshBody);
-      if (positions.length === 0) continue;
-      const tri = extractTrianglesFromMeshBody(meshBody);
-      if (tri.keptTriangles <= 0) continue;
-      totalSourceTriangles += tri.sourceTriangles;
-      const simplified = simplifyForPreview(positions, tri.indices, targetTriangles);
+      const mesh = readMeshBody(meshBody);
+      if (!mesh?.indices.length) continue;
+      totalSourceTriangles += mesh.sourceTriangles;
+      const simplified = simplifyForPreview(mesh.positions, mesh.indices, targetTriangles);
       anySimplified = anySimplified || simplified.simplified;
       keptTriangles += simplified.keptTriangles;
       index += 1;
@@ -584,12 +597,58 @@ function parseXmlAttrs(attrText) {
   return attrs;
 }
 
+// Keep the object hierarchy and metadata as text. Only canonical mesh bodies
+// go directly to the native scanner. A different dialect within the same part
+// stays with the original parser, without scanning accepted meshes twice.
+function splitRawPart(raw, single = false) {
+  const meshes = [];
+  const chunks = [];
+  let from = 0;
+  let accepted = 0;
+  const token = '#ps-preview-mesh-';
+  for (;;) {
+    const at = raw.indexOf('<mesh>', from);
+    if (at < 0) break;
+    const end = raw.indexOf('</mesh>', at + 6);
+    if (end < 0 || meshes.length >= 20000 || (single && meshes.length)) return null;
+    const prefix = raw.toString('utf8', from, at);
+    if (prefix.includes(token)) return null;
+    const body = fast.scanBody(raw.subarray(at + 6, end));
+    if (body) {
+      chunks.push(prefix, '<mesh>' + token + meshes.length + '</mesh>');
+      meshes.push({ ...body, keptTriangles: body.indices.length / 3 });
+      accepted++;
+    } else {
+      if (single) return null;
+      const original = raw.toString('utf8', at, end + 7);
+      if (original.includes(token)) return null;
+      chunks.push(prefix, original);
+      meshes.push(null);
+    }
+    from = end + 7;
+  }
+  if (!accepted) return null;
+  const tail = raw.toString('utf8', from);
+  if (tail.includes(token)) return null;
+  const outline = chunks.join('') + tail;
+  if ((outline.match(/<(?:\w+:)?mesh\b/gi) || []).length !== meshes.length) return null;
+  return { outline, meshes };
+}
+
+function singleRawMesh(raw) {
+  return splitRawPart(raw, true)?.meshes[0] || null;
+}
+
 /**
  * Index objects and build items without a DOM. Large multi-part plates
  * (a swapper, a full bed of objects) blow the preview worker heap when
  * every triangle becomes an XML node.
  */
 function indexModelXml(xml, modelPath) {
+  const bytes = typeof xml === 'string' ? null : xml;
+  const raw = bytes && bytes.length >= 8192 && fast?.native?.available() && splitRawPart(bytes);
+  if (bytes) xml = raw ? raw.outline : new TextDecoder().decode(bytes);
+  let matched = 0;
   const objects = [];
   const objectRe = /<(?:\w+:)?object\b([^>]*)>([\s\S]*?)<\/(?:\w+:)?object>/gi;
   let match;
@@ -604,7 +663,18 @@ function indexModelXml(xml, modelPath) {
     const components = [];
     let paints = null;
     if (hasMesh) {
-      const mesh = extractMeshFromXml(body);
+      let mesh;
+      if (raw) {
+        const marker = '<mesh>#ps-preview-mesh-' + matched + '</mesh>';
+        const scanned = raw.meshes[matched++];
+        if ((body.match(/<(?:\w+:)?mesh\b/gi) || []).length !== 1 ||
+            (scanned ? !body.includes(marker) : body.includes('#ps-preview-mesh-'))) {
+          return indexModelXml(new TextDecoder().decode(bytes), modelPath);
+        }
+        mesh = scanned || extractMeshFromXml(body);
+      } else {
+        mesh = extractMeshFromXml(body);
+      }
       if (mesh.keptTriangles > 0) {
         positions = mesh.positions;
         indices = mesh.indices;
@@ -649,6 +719,7 @@ function indexModelXml(xml, modelPath) {
     });
   }
 
+  if (raw && matched !== raw.meshes.length) return indexModelXml(new TextDecoder().decode(bytes), modelPath);
   return { path: modelPath || '', objects, items };
 }
 
@@ -673,6 +744,7 @@ return {
   decodePaintState,
   shouldUseFastPath,
   modelHasPlacementTransforms,
+  singleRawMesh,
   indexModelXml,
   zipHasSplitModelParts
 };

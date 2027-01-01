@@ -165,10 +165,7 @@ function pageSource(db) {
 // contents. Only the main process supplies SQL fragments, just as for paging.
 const orders = new WeakMap();
 
-function revision(db) {
-  // total_changes sees this connection's writes, data_version sees other writers.
-  return db.prepare("SELECT total_changes() || '/' || data_version FROM pragma_data_version").pluck().get();
-}
+const { revision } = require('./catalog-performance');
 
 async function orderedPageIds(db, { where, order, params, offset, limit }) {
   const key = JSON.stringify([where, order, params]);

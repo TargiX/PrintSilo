@@ -59,6 +59,9 @@ $rootFiles = @(
     "preview-3mf-worker-node.js",
     "threemf-loader-simple.js",
     "threemf-mesh-extract.js",
+    "native/mesh3mf/bridge.c",
+    "native/mesh3mf/mesh.rs",
+    "native/mesh3mf/walk.rs",
     "search.js",
     "installer.nsh",
     "logo.png",
@@ -130,7 +133,8 @@ On macOS:
   1. unzip this file
   2. cd printventory-macos-build-$version
   3. npm install
-  4. npm run build:mac
+  4. With Rust and Xcode tools installed, run rustup target add aarch64-apple-darwin x86_64-apple-darwin
+  5. npm run build:mac
 
 Output: dist/*.dmg (universal)
 "@

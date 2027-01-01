@@ -1337,7 +1337,9 @@ function noteThumbnailStart(filePath, explicitBytes) {
   const bytes = thumbBytesForPath(filePath, explicitBytes);
   if (filePath) thumbLoadWatcher.inFlight.set(filePath, bytes);
   const allowed = slotsForFileBytes(bytes);
-  if (allowed < thumbLoadWatcher.slots) {
+  // Desktop file size already constrains currentThumbnailSlots for its
+  // entire lifetime. A large cover must not throttle the next small viewport.
+  if (allowed < thumbLoadWatcher.slots && (thumbLoadWatcher.serverMode || !window.electron?.gridCards)) {
     thumbLoadWatcher.slots = allowed;
     thumbLoadWatcher.smallSuccesses = 0;
     const mb = bytes / (1024 * 1024);
@@ -2036,7 +2038,105 @@ function scheduleVisibleThumbnailHydrate() {
   }, 50);
 }
 
+// Generated covers are disposable. Manual images and scan/bulk commands
+// keep their existing database paths, including multi-image editing.
+const tileLookups = new Map();
+const tileInFlight = new Set();
+let tileFlushTimer, idleTileTimer, lastGridInput = Date.now(), gridDirection = 1;
+function tileKey(model) {
+  return [model.filePath, model.size || 0, model.modifiedDate || '',
+    String(window.currentRenderColor || '#cccccc') + '/' + String(window.currentRenderLighting !== false)];
+}
+function tileTier(top, bottom, height) {
+  if (bottom > 0 && top < height) return top;
+  const ahead = gridDirection > 0 ? top >= height : bottom <= 0;
+  const distance = top >= height ? top-height : -bottom;
+  return (ahead && distance < height ? 2e9 : 3e9) + distance;
+}
+function gridInput() {
+  lastGridInput = Date.now();
+}
+for (const type of ['pointerdown','keydown','wheel']) {
+  window.addEventListener(type,gridInput,{passive:true});
+}
+function idleTilesAllowed() {
+  return !document.hidden && !isScanning && !libraryGridScrollBusy() &&
+    !window._progressiveLibraryLoadActive && !document.querySelector('dialog[open],.modal.show') &&
+    Date.now()-lastGridInput > 3000;
+}
+function wakeTiles() {
+  if (!idleTileTimer) idleTileTimer = setTimeout(() => {
+    idleTileTimer = null;
+    processRenderQueue();
+  },900);
+}
+async function storeTile(key, value) {
+  if (value.length > 262140) {
+    // Embedded 3MF photos can be megabytes. Keep the originals in their file.
+    const reduced = [];
+    for (const src of value.split('::').slice(0,3)) {
+      if (!/^data:image\/(png|jpeg|webp);base64,/.test(src)) return false;
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const scale = Math.min(1, 300/Math.max(img.naturalWidth,img.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1,Math.round(img.naturalWidth*scale));
+      canvas.height = Math.max(1,Math.round(img.naturalHeight*scale));
+      canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+      reduced.push(await captureGridImage(canvas));
+    }
+    value = reduced.join('::');
+    if (value.length > 262140) value = reduced[0];
+  }
+  return window.electron.gridStore(key,value);
+}
+function displayTile(task, value) {
+  const {container, filePath, gridModel} = task;
+  pendingThumbnails.delete(filePath);
+  if (!container.isConnected || (gridModel.hasThumbnail && !task.repair)) return;
+  const images = value.split('::');
+  showRenderedThumbnail(container,images[0]);
+  if (images.length > 1 && task.carousel && !container.closest('.thumbnail-wrapper')) {
+    task.carousel(images);
+  }
+}
+function queueCard(task) {
+  if (!window.electron?.gridCards || !task.gridModel || (task.gridModel.hasThumbnail && !task.repair)) return enqueueRenderTask(task);
+  task.key = tileKey(task.gridModel);
+  task.sizeBytes = task.gridModel.size;
+  tileLookups.set(task.filePath,task);
+  if (!tileFlushTimer) tileFlushTimer = setTimeout(flushTiles,0);
+}
+async function flushTiles() {
+  const tasks = [...tileLookups.values()].sort((a,b) => a.thumbPriority-b.thumbPriority).slice(0,32);
+  let hits = [];
+  try { hits = await window.electron.gridCards(tasks.map(t=>t.key)); }
+  catch (err) { console.warn('Grid cache unavailable:',err.message); }
+  for (const [i,task] of tasks.entries()) {
+    if (tileLookups.get(task.filePath) !== task) continue;
+    tileLookups.delete(task.filePath);
+    if (!task.container.isConnected) {
+      dropRenderTask(task,'Render task pruned (cell scrolled off-screen)');
+    } else if (hits[i]) displayTile(task,hits[i]);
+    else enqueueRenderTask(task);
+  }
+  tileFlushTimer = tileLookups.size ? setTimeout(flushTiles,0) : null;
+  refreshThumbnailQueuePriorities();
+  processRenderQueue();
+}
+function stopObsoleteTiles(grid) {
+  const r = grid?.getBoundingClientRect();
+  for (const task of tileInFlight) {
+    const b = task.container.getBoundingClientRect();
+    if (!task.container.isConnected || (r && (b.bottom < r.top || b.top > r.bottom)))
+      task.controller.abort();
+  }
+}
+
+
 function findQueuedThumbnailTask(filePath) {
+  if (tileLookups.has(filePath)) return tileLookups.get(filePath);
   if (!filePath) return null;
   for (let i = 0; i < renderQueue.length; i++) {
     const task = renderQueue[i];
@@ -2085,7 +2185,8 @@ function ensureVisibleThumbnailQueued(itemEl, model, thumbPriority) {
   }
 
   pendingThumbnails.add(model.filePath);
-  enqueueRenderTask({
+  queueCard({
+    gridModel: model,
     filePath: model.filePath,
     container: thumbContainer,
     thumbPriority: thumbPriority != null ? thumbPriority : 0,
@@ -2190,7 +2291,8 @@ function effectiveMaxConcurrentRenders() {
   const base = renderQueueHasOnlyLowPriorityWork()
     ? Math.min(MAX_CONCURRENT_RENDERS, MAX_CONCURRENT_RENDERS_BACKGROUND)
     : MAX_CONCURRENT_RENDERS;
-  const next = renderQueue.length ? renderQueue[0] : null;
+  const next = renderQueue.reduce((best, task) =>
+    !best || task.thumbPriority < best.thumbPriority ? task : best, null);
   const adaptive = next
     ? upcomingThumbnailSlots(next.filePath, next.sizeBytes)
     : currentThumbnailSlots();
@@ -2198,15 +2300,8 @@ function effectiveMaxConcurrentRenders() {
 }
 
 function computeThumbPriorityForScroll(scrollTop, clientHeight, itemContentY, itemHeight, col = 0) {
-  const EPS = 1;
-  const itemBottom = itemContentY + itemHeight;
-  if (itemBottom <= scrollTop + EPS) {
-    return 3e9 + itemContentY + col * 1e-6;
-  }
-  if (itemContentY >= scrollTop + clientHeight - EPS) {
-    return 2e9 + itemContentY + col * 1e-6;
-  }
-  return itemContentY - scrollTop + col * 1e-6;
+  const top = itemContentY - scrollTop;
+  return tileTier(top,top+itemHeight,clientHeight) + col*1e-6;
 }
 
 function refreshThumbnailQueuePriorities() {
@@ -2214,16 +2309,13 @@ function refreshThumbnailQueuePriorities() {
   if (!grid || renderQueue.length === 0) return;
   const gr = grid.getBoundingClientRect();
   const vh = grid.clientHeight;
-  const NEAR = 80;
   for (const task of renderQueue) {
     if (!task || !task.container) continue;
     if (!task.container.isConnected) continue;
     const tr = task.container.getBoundingClientRect();
     const relTop = tr.top - gr.top;
     const relBottom = tr.bottom - gr.top;
-    if (relBottom < -NEAR) task.thumbPriority = 3e9 + relTop;
-    else if (relTop > vh + NEAR) task.thumbPriority = 2e9 + relTop;
-    else task.thumbPriority = relTop;
+    task.thumbPriority = tileTier(relTop,relBottom,vh);
   }
 }
 
@@ -2258,6 +2350,9 @@ function dequeueNextRenderTask() {
       minP = p;
       minIdx = i;
     }
+  }
+  if (minIdx >= 0 && renderQueue[minIdx].key && minP >= 3e9) {
+    if (activeRenders || !idleTilesAllowed()) { wakeTiles(); return null; }
   }
   if (minIdx < 0) return null;
   return renderQueue.splice(minIdx, 1)[0];
@@ -2482,7 +2577,10 @@ function getFailurePlaceholderThumbnails() {
 
 function isFailurePlaceholderThumbnail(thumb) {
   if (!thumb || thumb === '3d.png') return true;
-  if (typeof thumb !== 'string' || !thumb.startsWith('data:image')) return false;
+  // Both failure generators use canvas.toDataURL('image/png') at 250 x 250.
+  // The first 24 PNG bytes include the signature and IHDR through height.
+  // Exclude other sizes/codecs without drawing every failure image on startup.
+  if (typeof thumb !== 'string' || !thumb.startsWith('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAPoAAAD6')) return false;
   return getFailurePlaceholderThumbnails().has(thumb);
 }
 
@@ -2568,7 +2666,7 @@ function syncPrimaryThumbnailCacheFromThumbnailString(filePath, thumbnailString)
   setCachedPrimaryThumbnail(filePath, parts[0] || null);
 }
 
-const PRIMARY_THUMB_FETCH_LIMIT = 8;
+const PRIMARY_THUMB_FETCH_LIMIT = 32;
 const pendingPrimaryThumbWaiters = new Map();
 const inflightPrimaryThumbFetches = new Map();
 let primaryThumbFlushScheduled = false;
@@ -2805,7 +2903,15 @@ async function loadModel(filePath, options = {}) {
   const cad = ['step', 'stp', 'igs', 'iges'].includes(fileExtension);
   const pool = cad ? window.MeshWorkers.cad
     : (interactive ? window.MeshWorkers.preview : window.MeshWorkers.thumbnails);
-  const data = await pool.run(async () => {
+  let nativeTile;
+  if (options.gridTile && fileExtension === 'stl' && !ignoreStlHeader && !signal?.aborted && window.electron?.tileSTL) {
+    try { nativeTile = await window.electron.tileSTL(filePath); }
+    catch (err) { console.warn('STL tile fallback:',err.message); }
+    if (signal?.aborted) return null;
+  }
+  const data = nativeTile ? {geometries:[{
+    position:nativeTile.attributes.position.array, normal:nativeTile.attributes.normal.array
+  }]} : await pool.run(async () => {
     const arrayBuffer = await readModelArrayBuffer(filePath, signal);
     if (signal?.aborted) return {};
     let extraBuffers;
@@ -8303,13 +8409,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   const tosAccepted = await checkTermsOfService();
   if (!tosAccepted) return; // Don't continue if TOS was declined
 
-  await loadListViewColumnStateFromStore();
-
-  // Docker/Server: parallelize initial round-trips to reduce startup lag
-  const [serverMode, hasRunBeforeVal, savedView] = await Promise.all([
+  // Queue independent settings in the same preload IPC batch.
+  const [serverMode, hasRunBeforeVal, savedView, , startupTileSize, startupSort] = await Promise.all([
     window.electron.isServerMode().catch(() => false),
     window.electron.getSetting('hasRunBefore'),
-    window.electron.getSetting('gridView')
+    window.electron.getSetting('gridView'),
+    loadListViewColumnStateFromStore(),
+    window.electron.getSetting('previewTileSize').catch(() => null),
+    window.electron.getSetting('sortOption').catch(() => null)
   ]);
 
   // After bridge is ready: show "Scan STL Home" when STL Home is set (Docker/server may set via env)
@@ -8393,7 +8500,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   try {
-    const previewTileRaw = await window.electron.getSetting('previewTileSize');
+    const previewTileRaw = startupTileSize;
     if (previewTileRaw && ['s', 'm', 'l'].includes(previewTileRaw)) {
       currentPreviewTileSize = previewTileRaw;
     }
@@ -8401,6 +8508,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     /* ignore */
   }
   
+  // Start the existing search once the saved view, sort and terms are known.
+  // Never race a restored query or a user action with an unfiltered page.
+  const initialGrid = document.querySelector('.file-grid');
+  const sortControl = document.getElementById('sort-select');
+  const canStart = !serverMode && hasRunBeforeVal && window.electron.catalogFast &&
+    initialGrid && !initialGrid.currentModels?.length && !window._progressiveLibraryLoadActive &&
+    sortControl && sortControl.value === startupSort && ['date-desc','dateadded-asc'].includes(startupSort) &&
+    typeof window.performCombinedSearch === 'function';
+  const initialSearch = canStart ? window.performCombinedSearch().then(() => true, error => {
+    console.warn('Early catalog load skipped:',error.message);
+    return false;
+  }) : null;
+  async function loadInitialLibrary() {
+    if (initialSearch && await initialSearch && initialGrid.currentModels?.length) return;
+    await window.performCombinedSearch();
+  }
+
   // Initialize view selector buttons
   const viewButtons = document.querySelectorAll('.view-button');
   // First, remove active class from all buttons
@@ -8600,6 +8724,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     }
 
+    // Keep dropdown queries out of the first frame, even with an empty library.
+    if (initialSearch) await initialSearch;
     // Initialize filters in parallel (Docker/Server: one batch instead of four sequential round-trips)
     await Promise.all([
       populateDesignerDropdown(),
@@ -8724,7 +8850,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   bindSettingColorControls('model-background-color', 'model-background-color-custom');
   bindSettingColorControls('render-color', 'render-color-custom', { allowNonHex: true });
 
-  const backgroundColor = await window.electron.getSetting('modelBackgroundColor');
+  const [backgroundColor, renderColor, renderLighting, themeSetting, savedAccent, themeMode] =
+    await Promise.all(['modelBackgroundColor','renderColor','renderLighting','uiTheme','accentColor','theme']
+      .map(key => window.electron.getSetting(key)));
   const resolvedBg = syncSettingColorSelect(
     'model-background-color',
     'model-background-color-custom',
@@ -8733,7 +8861,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   applyModelBackgroundColor(resolvedBg);
 
   // Load render color setting
-  const renderColor = await window.electron.getSetting('renderColor');
+
   const resolvedRenderColor = syncSettingColorSelect(
     'render-color',
     'render-color-custom',
@@ -8743,7 +8871,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.currentRenderColor = resolvedRenderColor || '#cccccc';
 
   // Load lighting setting
-  const renderLighting = await window.electron.getSetting('renderLighting');
+
   if (renderLighting !== null && renderLighting !== undefined) {
     const renderLightingCheckbox = document.getElementById('render-lighting');
     if (renderLightingCheckbox) {
@@ -8942,11 +9070,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.applyThemeColors = applyThemeColors;
 
   // Load accent on startup (appearance is dark-only)
-  const savedTheme = await window.electron.getSetting('uiTheme') || 'graphite';
-  const savedAccent = await window.electron.getSetting('accentColor');
+  const savedTheme = themeSetting || 'graphite';
   document.body.setAttribute('data-ui-theme', savedTheme);
   if (window.ThemeMode?.forceDark) window.ThemeMode.forceDark();
-  if ((await window.electron.getSetting('theme')) !== 'dark') {
+  if (themeMode !== 'dark') {
     await window.electron.saveSetting('theme', 'dark');
   }
   const uiThemeSelect = document.getElementById('ui-theme');
@@ -11507,6 +11634,21 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   window.forceGridRefresh = forceGridRefresh;
 
+  let libraryUpdateTimer;
+  window.electron.onLibraryUpdated?.(() => {
+    clearTimeout(libraryUpdateTimer);
+    const refresh = () => {
+      if (window.disableGridRefresh || isScanning || window._progressiveLibraryLoadActive ||
+          document.querySelector('dialog[open]') || libraryGridScrollBusy()) {
+        libraryUpdateTimer = setTimeout(refresh, 1000);
+        return;
+      }
+      window.performCombinedSearch?.({force: true, preserveScroll: true});
+      window.FolderTree?.refresh?.().catch(console.warn);
+    };
+    libraryUpdateTimer = setTimeout(refresh, 400);
+  });
+
   window.electron.onRefreshGrid(async () => {
     // Always allow grid refresh when server/main signals (e.g. after scan in docker/server mode)
     window.disableGridRefresh = false;
@@ -12476,7 +12618,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     for (const dir of dirs) {
       try {
         console.log(`Performing STL Home scan: ${dir}`);
-        const result = await window.electron.scanDirectory(dir, { isStlHomeScan: true });
+        const result = await window.electron.scanDirectory(dir, { isStlHomeScan: true, compact: true });
         newFilesCount += Number(result && result.newFilesCount) || 0;
         skippedDueToSize += Number(result && result.skippedDueToSize) || 0;
       } catch (error) {
@@ -12611,13 +12753,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       } else {
         console.log("STL Home is set (browser client). Loading library from the database; scan stays on the server window.");
         if (typeof window.performCombinedSearch === 'function') {
-          await window.performCombinedSearch();
+          await loadInitialLibrary();
         }
       }
     } else {
       console.log("STL Home is set. Showing library from database; STL Home scan in background:", stlHomes.join(', '));
       if (typeof window.performCombinedSearch === 'function') {
-        await window.performCombinedSearch();
+        await loadInitialLibrary();
       }
       await populateDesignerDropdown();
       await populateParentModelFilter();
@@ -12650,7 +12792,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       })();
     }
   } else if (typeof window.performCombinedSearch === 'function') {
-    await window.performCombinedSearch();
+    await loadInitialLibrary();
   }
   // Ensure "Scan STL Home" button is visible when STL Home is set (Docker/server: may be set via env before UI ready)
   if (typeof window.updateScanStlHomeButtonVisibility === 'function') {
@@ -14651,9 +14793,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     highlightModelWithoutDetails(filePath);
   });
 
-  // Fetch models without thumbnails
-  const modelsWithoutThumbnails = await window.electron.getModelsWithoutThumbnails();
-  const modelsCount = modelsWithoutThumbnails.length;
+
 
   document.getElementById('ai-service-select').addEventListener('change', async (event) => {
     const selectedService = event.target.value;
@@ -16087,30 +16227,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       const getFilteredModels = await waitForGetCombinedFilteredModels();
       const filteredModels = await getFilteredModels(); // Use the function from search.js
       
-      // Add all filtered models to selection (ensuring no duplicates by file path)
-      const uniqueFilePaths = new Set();
-      filteredModels.forEach(model => {
-        if (!uniqueFilePaths.has(model.filePath)) {
-          uniqueFilePaths.add(model.filePath);
-          addToSelectedModels(model.filePath);
-        }
-      });
-      
-      expandAllLibraryGroups(filteredModels);
+      selectFilteredPaths(filteredModels);
 
-      // Update UI for all items with matching file paths that are rendered
-      // Use helper function to ensure normalized path comparison
-      filteredModels.forEach(model => {
-        if (isInSelectedModels(model.filePath)) {
-          document.querySelectorAll('.file-item').forEach(item => {
-            const itemPath = item.getAttribute('data-filepath') || item.dataset.filepath;
-            if (normalizePathForComparison(itemPath) === normalizePathForComparison(model.filePath)) {
-              item.classList.add('selected');
-            }
-          });
-        }
-      });
-      
       // Update the selected count
       updateSelectedCount();
       
@@ -16668,7 +16786,7 @@ async function scanAndRenderDirectory(directoryPath, background = false, isStlHo
     const scanStartTime = new Date().toISOString();
     
     // Update the scan directory call to use the new validation and cancellation
-    const scanOptions = isStlHomeScan ? { isStlHomeScan: true } : {};
+    const scanOptions = { compact: true, refreshInRenderer: true, isStlHomeScan: !!isStlHomeScan };
     const scanResult = await window.electron.scanDirectory(directoryPath, scanOptions);
     const { files, totalFiles, newFilesCount, cancelScan } = scanResult || { files: [], totalFiles: 0, newFilesCount: 0 };
     const skippedDueToSize = Number(scanResult && scanResult.skippedDueToSize) || 0;
@@ -16678,7 +16796,7 @@ async function scanAndRenderDirectory(directoryPath, background = false, isStlHo
       throw new Error('Operation cancelled by user.');
     }
     
-    if (!files || files.length === 0) {
+    if (!(scanResult?.compact ? scanResult.fileCount : files?.length)) {
       if (!background) {
         progressBar.style.width = '100%';
         progressText.textContent = '';
@@ -16694,86 +16812,47 @@ async function scanAndRenderDirectory(directoryPath, background = false, isStlHo
 
     console.log('Scanned files:', totalFiles);
 
-    const allModels = await window.electron.getAllModels();
-    const existingFiles = new Set(allModels.map(model => model.filePath));
-    const existingThumbnails = new Map(allModels.map(model => [model.filePath, model.thumbnail]));
-
-    if (!background) {
-      progressBar.style.width = '0%';
-      progressText.textContent = `Processing ${files.length} files...`;
-    }
-
-    const newFiles = files.filter(file => !existingFiles.has(file.filePath));
-    
-    // Use a more efficient approach for saving models
-    if (newFiles.length > 0) {
-      const fileProgressUpdate = (completed) => {
-        if (!background) {
-          const progress = (completed / newFiles.length) * 100;
-          progressBar.style.width = `${progress}%`;
-          progressText.textContent = `${completed} / ${newFiles.length} files`;
-        }
-      };
-
-      // Process files in larger batches for better performance
-      const saveBatchSize = 50; // Increased from 10
-      for (let i = 0; i < newFiles.length; i += saveBatchSize) {
-        if (isCancelled) {
-          throw new Error('Operation cancelled by user.');
-        }
-        
-        const batch = newFiles.slice(i, Math.min(i + saveBatchSize, newFiles.length));
-        const modelDataBatch = batch.map(file => ({
-          filePath: file.filePath,
-          fileName: file.fileName,
-          hash: file.hash,
-          size: file.size,
-          modifiedDate: file.mtime
-        }));
-        
-        // Save models in batch for better performance
-        await window.electron.saveModelBatch(modelDataBatch);
-        fileProgressUpdate(Math.min(i + saveBatchSize, newFiles.length));
+    // Desktop ingestion has already saved every batch. The browser bridge
+    // can still return the original complete file array.
+    const existingThumbnails = new Map();
+    let filesNeedingThumbnails = files;
+    if (!scanResult.compact) {
+      for (const model of await window.electron.getAllModels()) {
+        const present = model.hasThumbnail != null ? !!model.hasThumbnail
+          : !!model.thumbnail?.trim() && model.thumbnail !== '3d.png';
+        if (present) existingThumbnails.set(model.filePath, true);
       }
+      filesNeedingThumbnails = files.filter(file => !existingThumbnails.has(file.filePath));
     }
+    const pendingCount = scanResult.compact ? scanResult.thumbnailCount : filesNeedingThumbnails.length;
+    const deferScanThumbnails = pendingCount > DEFER_SCAN_BATCH_THUMBNAILS_THRESHOLD;
+    if (!background) progressBar.style.width = '100%';
 
     if (!background) {
-      progressBar.style.width = '100%';
-    }
-
-    // Include files that have no thumbnail or only the default placeholder (new inserts have null)
-    const filesNeedingThumbnails = files.filter(file => {
-      const thumb = existingThumbnails.get(file.filePath);
-      return !thumb || thumb === '3d.png' || (typeof thumb === 'string' && thumb.trim() === '');
-    });
-    const deferScanThumbnails =
-      filesNeedingThumbnails.length > DEFER_SCAN_BATCH_THUMBNAILS_THRESHOLD;
-
-    if (!background) {
-      if (filesNeedingThumbnails.length > 0) {
+      if (pendingCount > 0) {
         progressText.textContent = deferScanThumbnails
           ? ''
-          : `${filesNeedingThumbnails.length} models found`;
+          : `${pendingCount} models found`;
       } else {
         progressText.textContent = '';
       }
       renderProgressBar.style.width = '0%';
       renderProgressText.textContent = deferScanThumbnails
         ? 'Thumbnails will load as you scroll'
-        : `0 / ${filesNeedingThumbnails.length} models`;
+        : `0 / ${pendingCount} models`;
       if (!deferScanThumbnails) {
         container.innerHTML = '';
       }
     }
 
-    if (filesNeedingThumbnails.length > 0 && deferScanThumbnails) {
+    if (pendingCount > 0 && deferScanThumbnails) {
       if (!background) {
         renderProgressBar.style.width = '100%';
-        renderProgressText.textContent = `${filesNeedingThumbnails.length} models — open the grid to generate previews`;
+        renderProgressText.textContent = `${pendingCount} models — open the grid to generate previews`;
       }
       window._scanThumbnailProgress = null;
       console.log(
-        `[scan] Deferred ${filesNeedingThumbnails.length} thumbnails (threshold ${DEFER_SCAN_BATCH_THUMBNAILS_THRESHOLD}); lazy queue will render visible items.`
+        `[scan] Deferred ${pendingCount} thumbnails (threshold ${DEFER_SCAN_BATCH_THUMBNAILS_THRESHOLD}); lazy queue will render visible items.`
       );
     } else if (filesNeedingThumbnails.length > 0) {
       console.log(
@@ -17510,7 +17589,13 @@ function libraryGridScrollBusy() {
  *  Scroll events then coalesce past the mounted rows and the viewport goes blank. */
 function noteLibraryGridScroll() {
   libraryScrollSettled = false;
+  gridInput();
   const grid = document.querySelector('.file-grid');
+  if (grid) {
+    gridDirection = grid.scrollTop < (grid._lastTileScroll || 0) ? -1 : 1;
+    grid._lastTileScroll = grid.scrollTop;
+    stopObsoleteTiles(grid);
+  }
   if (grid) grid.classList.add('is-fast-scroll');
   if (libraryScrollSettleTimer) clearTimeout(libraryScrollSettleTimer);
   libraryScrollSettleTimer = setTimeout(() => {
@@ -17553,16 +17638,33 @@ async function processRenderQueue() {
 
       (async () => {
         try {
+          if (task.key) {
+            task.controller = new AbortController();
+            tileInFlight.add(task);
+          }
           const result = await renderModelToPNG(task.filePath, task.container, task.existingThumbnail, {
+            gridTile: task.key ? task : null,
+            signal: task.controller?.signal,
             retainDetached: !!task.retainDetached,
             slowPass: !!task.slowPass
           });
-          task.resolve(result);
+          if (task.controller?.signal.aborted) {
+            dropRenderTask(task,'Render task pruned (cell scrolled off-screen)');
+          } else if (task.key && result && result !== '3d.png' && !isFailurePlaceholderThumbnail(result)
+              && !(await isMostlyEmptyThumbnailDataUrl(result))) {
+            const image = task.covers?.join('::') || result;
+            displayTile(task,image);
+            storeTile(task.key,image).catch(err=>console.warn('Grid cache write:',err.message));
+          } else task.resolve(result);
           // So progress bar stays in sync with visible thumbnails (scan and grid share the same queue)
           if (window._scanThumbnailProgress && typeof window._scanThumbnailProgress.onComplete === 'function') {
             window._scanThumbnailProgress.onComplete();
           }
         } catch (error) {
+          if (task.controller?.signal.aborted) {
+            dropRenderTask(task,'Render task pruned (cell scrolled off-screen)');
+            return;
+          }
           if (!isBenignThumbnailDropError(error) && !isThumbnailLoadTimeout(error)) {
             console.error(`Render task failed: ${error.message}`);
           }
@@ -17581,13 +17683,19 @@ async function processRenderQueue() {
             setTimeout(() => enqueueRenderTask(task), 2000);
           }
         } finally {
+          tileInFlight.delete(task);
+          if (task.controller?.signal.aborted) {
+            pendingThumbnails.delete(task.filePath);
+            scheduleVisibleThumbnailHydrate();
+          }
           if (task.filePath) {
             noteThumbnailFinish(task.filePath, 'ok');
             activeThumbnailRenders.delete(task.filePath);
           }
           if (task.slowPass) activeSlowThumbRenders = Math.max(0, activeSlowThumbRenders - 1);
           activeRenders--;
-          const pauseMs = isLowPriorityThumbnailTask(task) ? RENDER_DELAY_BACKGROUND : RENDER_DELAY;
+          const pauseMs = task.key && task.controller.signal.aborted ? 0
+            : isLowPriorityThumbnailTask(task) ? RENDER_DELAY_BACKGROUND : RENDER_DELAY;
           await new Promise(resolve => setTimeout(resolve, pauseMs));
           if (renderQueue.length === 0 && activeRenders === 0 && activeSlowThumbRenders === 0) {
             scheduleDeferredThumbnailPass();
@@ -17720,6 +17828,19 @@ function resetSharedThumbnailRenderer() {
 
 // Keep the cell's original image, menu and event handlers. Detached batch
 // containers have no such controls and need an image of their own.
+// Snapshot the shared WebGL surface before yielding to the next tile.
+function captureGridImage(canvas) {
+  return new Promise((resolve,reject) => {
+    canvas.toBlob(blob => {
+      if (!blob) return reject(new Error('Empty thumbnail snapshot'));
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    }, 'image/webp', 0.84);
+  });
+}
+
 function showRenderedThumbnail(container, source) {
   const image = container.classList.contains('thumbnail-container') && container.querySelector('img');
   if (image) {
@@ -17781,6 +17902,10 @@ async function renderModelToPNG(filePath, container, existingThumbnail, options 
         return null;
       }
       if (images && images.length > 0) {
+        if (options.gridTile) {
+          options.gridTile.covers = images;
+          return images[0];
+        }
         // Add all images to model's thumbnails at once using batch function
         let result = null;
         try {
@@ -18021,6 +18146,7 @@ async function renderModelToPNG(filePath, container, existingThumbnail, options 
 
     try {
       const loadPromise = loadModelFunc(filePath, {
+        gridTile: !!options.gridTile,
         signal: abortController ? abortController.signal : undefined,
         checkedEmbeddedImages,
         ignoreStlHeader: !!(options && options.ignoreStlHeader)
@@ -18044,6 +18170,7 @@ async function renderModelToPNG(filePath, container, existingThumbnail, options 
       return null;
     }
 
+    if (options.signal?.aborted) return null;
     if (!model) {
       noteThumbFailure(filePath, 'error', 'Could not load a 3D mesh');
       console.log(`[DEBUG] renderModelToPNG: loadModel returned null (embedded image, zip container, or url), using placeholder`);
@@ -18057,10 +18184,11 @@ async function renderModelToPNG(filePath, container, existingThumbnail, options 
     }
     
     scene.add(model);
+    if (options.signal?.aborted) return null;
     fitCameraToObject(camera, model, scene, renderer);
     renderer.render(scene, camera);
 
-    let imgData = renderer.domElement.toDataURL('image/png');
+    let imgData = options.gridTile ? await captureGridImage(renderer.domElement) : renderer.domElement.toDataURL('image/png');
     if (await isMostlyEmptyThumbnailDataUrl(imgData)) {
       // One retry with a wider framing — common for large flat STLs that were clipped.
       const box = new THREE.Box3().setFromObject(model);
@@ -18074,13 +18202,15 @@ async function renderModelToPNG(filePath, container, existingThumbnail, options 
       camera.position.set(cameraZ, cameraZ * 0.7, cameraZ);
       camera.lookAt(0, 0, 0);
       renderer.render(scene, camera);
-      imgData = renderer.domElement.toDataURL('image/png');
+      imgData = options.gridTile ? await captureGridImage(renderer.domElement) : renderer.domElement.toDataURL('image/png');
     }
 
+    if (options.signal?.aborted) return null;
     showRenderedThumbnail(container, imgData);
     return imgData;
 
   } catch (error) {
+    if (options.signal?.aborted) return null;
     if (error && error.thumbnailLoadAborted) {
       throw error;
     }
@@ -18170,6 +18300,22 @@ async function renderModelToPNG(filePath, container, existingThumbnail, options 
 
 
 // Helper functions to manage selectedModels with normalized paths
+function selectFilteredPaths(models) {
+  const paths = new Set();
+  selectedModels.clear();
+  for (const model of models) {
+    const key = normalizePathForComparison(model.filePath);
+    if (!paths.has(key)) selectedModels.add(model.filePath);
+    paths.add(key);
+  }
+  expandAllLibraryGroups(models);
+  document.querySelectorAll('.file-item, .file-item-list').forEach(item => {
+    if (item.dataset.filepath && paths.has(normalizePathForComparison(item.dataset.filepath))) {
+      item.classList.add('selected');
+    }
+  });
+}
+
 function addToSelectedModels(filePath) {
   const normalized = normalizePathForComparison(filePath);
   // Find the original path format from selectedModels or DOM to maintain consistency
@@ -18196,6 +18342,7 @@ function removeFromSelectedModels(filePath) {
 }
 
 function isInSelectedModels(filePath) {
+  if (selectedModels.has(filePath)) return true;
   const normalized = normalizePathForComparison(filePath);
   for (const path of selectedModels) {
     if (normalizePathForComparison(path) === normalized) {
@@ -18661,30 +18808,8 @@ document.addEventListener('keydown', async (event) => {
       const getFilteredModels = await waitForGetCombinedFilteredModels();
       const filteredModels = await getFilteredModels();
       
-      // Add all filtered models to selection (ensuring no duplicates by file path)
-      const uniqueFilePaths = new Set();
-      filteredModels.forEach(model => {
-        if (!uniqueFilePaths.has(model.filePath)) {
-          uniqueFilePaths.add(model.filePath);
-          addToSelectedModels(model.filePath);
-        }
-      });
+      selectFilteredPaths(filteredModels);
 
-      expandAllLibraryGroups(filteredModels);
-      
-      // Update UI for all items with matching file paths that are rendered
-      // Use helper function to ensure normalized path comparison
-      filteredModels.forEach(model => {
-        if (isInSelectedModels(model.filePath)) {
-          document.querySelectorAll('.file-item').forEach(item => {
-            const itemPath = item.getAttribute('data-filepath') || item.dataset.filepath;
-            if (normalizePathForComparison(itemPath) === normalizePathForComparison(model.filePath)) {
-              item.classList.add('selected');
-            }
-          });
-        }
-      });
-      
       // Update the selected count
       updateSelectedCount();
       
@@ -23441,7 +23566,10 @@ function createModelItem(model, viewMode = null, thumbPriority = THUMB_PRIORITY_
       if (thumbnailQueueShouldWait(model.filePath)) return;
       if (pendingThumbnails.has(model.filePath)) return;
       pendingThumbnails.add(model.filePath);
-      enqueueRenderTask({
+      queueCard({
+        gridModel: model,
+        repair: true,
+        carousel: images => upgradeGridItemToThumbnailCarousel(thumbnailContainer,model,images,thumbSize,parseThumbnails),
         filePath: model.filePath,
         container: thumbnailContainer,
         thumbPriority,
@@ -23730,7 +23858,12 @@ function createModelItem(model, viewMode = null, thumbPriority = THUMB_PRIORITY_
 
       // Both grid renderers drain the queue after mounting their cells.
       // Starting here would prune this tile while it is still detached.
-      enqueueRenderTask({
+      queueCard({
+        gridModel: model,
+        carousel: images => {
+          if (view === 'detailed' || view === 'preview')
+            upgradeGridItemToThumbnailCarousel(thumbnailContainer,model,images,thumbSize,parseThumbnails);
+        },
         filePath: model.filePath,
         container: thumbnailContainer,
         thumbPriority,
@@ -25100,7 +25233,56 @@ function buildGroupedDisplayRecords(records, options) {
   return flattened;
 }
 
+const initialGridGroups = new WeakMap();
+window.prepareGridGroups = async models => {
+  if (!window.electron?.catalogGroups || models.length < 2000 ||
+      bundleExpandedGroups.size || parentModelExpandedGroups.size) return;
+  try {
+    const entries = [];
+    for (let i = 0; i < models.length; i++) {
+      const model = models[i];
+      if (isZipBundleModel(model)) return;
+      if (!model.parentModel) continue;
+      const label = getParentModelGroupLabel(model);
+      if (label) entries.push({i, model, label, key:getParentModelGroupKey(label)});
+    }
+    if (!entries.length) return;
+    const leaders = await window.electron.catalogGroups(entries.map(e => e.key));
+    if (leaders?.length !== entries.length) return;
+    const replacements = new Map();
+    for (let n = 0; n < entries.length; n++) {
+      if (leaders[n] === n) continue;
+      const first = entries[leaders[n]], entry = entries[n];
+      if (!first || first.key !== entry.key || leaders[n] > n) return;
+      const groupKey = 'parent:' + first.key;
+      if (!replacements.has(first.i)) replacements.set(first.i, {
+        type:'group', key:'group:' + groupKey, groupKind:'parentModel', groupKey,
+        groupLabel:entry.label, children:[first.model], expanded:false
+      });
+      replacements.get(first.i).children.push(entry.model);
+      replacements.set(entry.i, null);
+    }
+    initialGridGroups.set(models[0], {models, replacements, entries});
+  } catch (error) { console.warn('Using JS grouping:', error.message); }
+};
+
 function buildParentModelDisplayRecords(models) {
+  const plan = initialGridGroups.get(models[0]);
+  if (plan) {
+    initialGridGroups.delete(models[0]);
+    if (!bundleExpandedGroups.size && !parentModelExpandedGroups.size &&
+        models.length === plan.models.length && models.every((m,i) => m === plan.models[i]) &&
+        plan.entries.every(e => e.label === getParentModelGroupLabel(e.model))) {
+      const result = [];
+      for (let i = 0; i < models.length; i++) {
+        const record = plan.replacements.get(i);
+        if (record !== null) result.push(record || {
+          type:'model', key:'model:' + getModelRenderKey(models[i]), model:models[i]
+        });
+      }
+      return result;
+    }
+  }
   // renderVirtualGrid has already resolved duplicate paths and preferred rows with IDs.
   const records = models.map(model => ({
     type: 'model',
@@ -25306,8 +25488,15 @@ async function hydrateParentModelGroupThumbnails(thumbnailWrap, imageElement, ch
   const isStale = () =>
     thumbnailWrap.dataset.hydrateGen !== generation || !thumbnailWrap.isConnected;
 
+  // Each wave extends the same carousel. Validate each unique image once
+  // during this hydration, then release all results with the request.
+  const checked = new Map();
   const applyThumbs = async (thumbs, { paint = true } = {}) => {
-    const valid = await filterNonEmptyThumbnails(thumbs);
+    const valid = [];
+    for (const thumb of thumbs) {
+      if (!checked.has(thumb)) checked.set(thumb, filterNonEmptyThumbnails([thumb]));
+      if ((await checked.get(thumb)).length) valid.push(thumb);
+    }
     if (valid.length === 0) return false;
     rememberGroupThumbnails(groupKey, valid);
     if (paint && !isStale()) {
@@ -25334,7 +25523,10 @@ async function hydrateParentModelGroupThumbnails(thumbnailWrap, imageElement, ch
   const candidates = (children || []).filter((child) => child.filePath);
   const withStored = candidates.filter((c) => childHasStoredThumbnail(c));
   const withoutStored = candidates.filter((c) => !childHasStoredThumbnail(c));
-  const ordered = withStored.concat(withoutStored);
+  // Outline rows have no flags yet. Known misses need no DB request.
+  const ordered = window.electron.gridCards
+    ? withStored.concat(withoutStored.filter(child => child.hasThumbnail == null))
+    : withStored.concat(withoutStored);
 
   const fetchPrimaryForChild = async (child) => {
     const tryThumb = async (value) => {
@@ -25397,14 +25589,19 @@ async function hydrateParentModelGroupThumbnails(thumbnailWrap, imageElement, ch
     try {
       // Detached temp container — must retainDetached or post-load isConnected check aborts.
       const tempContainer = document.createElement('div');
-      const rendered = await renderModelToPNG(candidates[0].filePath, tempContainer, null, {
-        retainDetached: true
+      const key = window.electron.gridCards ? tileKey(candidates[0]) : null;
+      const cached = key && (await window.electron.gridCards([key]))[0];
+      if (isStale()) return;
+      const rendered = cached?.split('::')[0] || await renderModelToPNG(candidates[0].filePath, tempContainer, null, {
+        retainDetached: true, gridTile: key ? {} : null
       });
       if (isStale()) return;
       if (rendered && rendered !== '3d.png' && !isFailurePlaceholderThumbnail(rendered) && !(await isMostlyEmptyThumbnailDataUrl(rendered))) {
         thumbnails.push(rendered);
         await applyThumbs(thumbnails);
-        if (window.electron.saveThumbnail) {
+        if (key) {
+          if (!cached) await storeTile(key,rendered);
+        } else if (window.electron.saveThumbnail) {
           await window.electron.saveThumbnail(candidates[0].filePath, rendered);
         }
       }
@@ -26588,7 +26785,52 @@ function renderVirtualGrid(models, { deduplicated = false } = {}) {
   // already running, left the viewport on rows that had scrolled away.
   let painting = false;
   let rerenderQueued = false;
-  
+  let loadingCards = false;
+  function loadVisibleCards(rows) {
+    if (!window.electron?.catalogDetails || window._catalogCompatibility) return false;
+    const needed = new Map();
+    function add(model) {
+      if (model?._outline && needed.size < 1000) needed.set(model.id, model);
+    }
+    for (const row of rows) {
+      for (const record of row.type === 'group' ? [row.record] : row.records) {
+        if (record.type === 'group') {
+          // Group tiles use the summary and dedicated thumbnail queries.
+          // Expanded children have their own records below.
+          add(record.children?.[0]);
+        } else add(record.model);
+      }
+    }
+    if (!needed.size) return false;
+    if (loadingCards) return true;
+    loadingCards = true;
+    const current = () => container._gridRenderGeneration === gridGeneration &&
+      currentGridView === gridViewForThisRender;
+    window.electron.catalogDetails([...needed.keys()]).then(payload => {
+      if (!current()) return;
+      const details = JSON.parse(payload);
+      if (details.length !== needed.size) throw new Error('Catalog changed during scroll');
+      for (const data of details) {
+        const model = needed.get(data.id);
+        if (!model || model.filePath !== data.filePath) throw new Error('Stale catalog page');
+        Object.assign(model, data);
+        delete model._outline;
+      }
+    }).catch(error => {
+      if (!current()) return;
+      console.warn('Reloading complete catalog rows:', error.message);
+      window._catalogCompatibility = true;
+      window.performCombinedSearch({ force: true, preserveScroll: true });
+    }).finally(() => {
+      loadingCards = false;
+      if (current() && !window._catalogCompatibility) {
+        container._virtualCover = null;
+        renderVisibleItems();
+      }
+    });
+    return true;
+  }
+
   // Function to (re)render only the visible rows (plus a small buffer)
   function renderVisibleItems() {
     if (container._gridRenderGeneration !== gridGeneration) return;
@@ -26752,6 +26994,7 @@ function renderVirtualGrid(models, { deduplicated = false } = {}) {
         const visibleRows = window.gridRefresh.rowsInRange(
           layout.rows, scrollTop - behindPx, scrollTop + containerHeight + aheadPx
         );
+        if (loadVisibleCards(visibleRows)) return;
         const viewportRowList = visibleRows.filter(row => {
           return row.bottom >= scrollTop && row.top <= scrollTop + containerHeight;
         });

@@ -110,3 +110,48 @@ test('disk budget includes earlier sessions, prefers recently used parts and lea
   assert.equal(await fs.readFile(path.join(dir, 'notes.bin'), 'utf8'), 'keep');
   assert.equal(await fs.readFile(path.join(dir, 'old.json'), 'utf8'), '{}');
 });
+
+test('disable, eviction, clear during a pending write and legacy disk usage', async t => {
+  const dir = path.join(path.dirname(await target(t)), '3mf-preview-cache');
+  await fs.mkdir(dir, { recursive: true });
+  const legacy = path.join(dir, 'a'.repeat(64) + '.json');
+  await fs.writeFile(legacy, 'test');
+  const version = path.join(dir, 'v11');
+  const file = path.join(version, 'b'.repeat(64) + '.bin');
+  const cache = createPreviewCache(4096, 8192);
+  assert.equal((await cache.configure(version)).used, 4);
+  const epoch = cache.epoch();
+  const write = cache.schedule(file, model());
+  await cache.configure(version, 8192, true);
+  assert.equal(await write, false);
+  assert.equal(await cache.schedule(file, model(), epoch), false);
+  assert.equal(await cache.schedule(file, model()), true);
+  const { used } = await cache.configure(version);
+  assert(used > 4);
+  assert.equal((await cache.configure(version, used - 1)).used, 0);
+  await cache.configure(version, 0);
+  assert.equal(await cache.schedule(file, model()), false);
+  assert.equal(await cache.read(file), null);
+  await assert.rejects(fs.stat(legacy), { code: 'ENOENT' });
+});
+
+test('grid covers share the disk budget, survive restart and reject corrupt data', async t => {
+  const dir = path.dirname(await target(t));
+  const a = path.join(dir,'a'.repeat(64)+'.thumb');
+  const b = path.join(dir,'b'.repeat(64)+'.thumb');
+  const cache = createPreviewCache(1000, 100);
+  assert(await cache.storeCard(a,'a'.repeat(60)));
+  assert(await cache.storeCard(b,'b'.repeat(60)));
+  assert.equal(await cache.card(a), null);
+  const next = createPreviewCache(1000,100);
+  assert.equal((await next.configure(dir)).used,64);
+  assert.equal(await next.card(b),'b'.repeat(60));
+  await fs.writeFile(b,'corrupted');
+  assert.equal(await next.card(b),null);
+  const epoch = next.epoch();
+  await next.configure(dir,100,true);
+  assert.equal(await next.storeCard(b,'late',epoch),false);
+  await next.configure(dir,0);
+  assert.equal(await next.storeCard(a,'disabled'),false);
+  assert.deepEqual(await fs.readdir(dir),[]);
+});

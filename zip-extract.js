@@ -3,7 +3,6 @@
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const JSZip = require('jszip');
 const fflate = require('fflate');
 
 const LOC_SIG = 0x04034b50;
@@ -173,7 +172,7 @@ async function extractWithFflate(zipPath, entryPath) {
 
 async function extractWithJszip(zipPath, entryPath) {
   const data = await fs.promises.readFile(zipPath);
-  const zip = await JSZip.loadAsync(data);
+  const zip = await require('jszip').loadAsync(data);
   const normalized = normalizeZipEntryName(entryPath);
   let file = zip.file(entryPath) || zip.file(normalized);
   if (!file) {

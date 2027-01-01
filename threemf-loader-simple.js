@@ -1,16 +1,20 @@
 /**
  * Simplified 3MF Loader bundled directly in app
- * Uses fflate for ZIP decompression; fast regex path for dense models (HueForge, etc.)
+ * Selective ZIP decompression and non-DOM paths for dense models.
  */
 
-const fflate = require('fflate');
+const { isAscii } = require('node:buffer');
+const { read3mfParts } = require('./threemf-archive.js');
+const native = require('./threemf-native.js');
 const {
   PREVIEW_3MF_TARGET_TRIANGLES,
+  FAST_PATH_XML_BYTES,
   extractAllMeshesFast,
   countMeshesInXmlParts,
   simplifyForPreview,
   shouldUseFastPath,
   modelHasPlacementTransforms,
+  singleRawMesh,
   indexModelXml,
   decodePaintState
 } = require('./threemf-mesh-extract.js');
@@ -339,6 +343,72 @@ class GrowableUint32Array {
   }
 }
 
+function previewNormals(positions, indices) {
+  const accelerated = native.normals(positions, indices);
+  if (accelerated) return accelerated;
+  const vertexCount = positions.length / 3;
+  const triangleCount = indices.length / 3;
+  const normals = new Float32Array(vertexCount * 3);
+
+  for (let i = 0; i < triangleCount; i++) {
+    const base = i * 3;
+    const i1 = indices[base];
+    const i2 = indices[base + 1];
+    const i3 = indices[base + 2];
+    const p1 = i1 * 3;
+    const p2 = i2 * 3;
+    const p3 = i3 * 3;
+    const e1x = positions[p2] - positions[p1];
+    const e1y = positions[p2 + 1] - positions[p1 + 1];
+    const e1z = positions[p2 + 2] - positions[p1 + 2];
+    const e2x = positions[p3] - positions[p1];
+    const e2y = positions[p3 + 1] - positions[p1 + 1];
+    const e2z = positions[p3 + 2] - positions[p1 + 2];
+    const nx = e1y * e2z - e1z * e2y;
+    const ny = e1z * e2x - e1x * e2z;
+    const nz = e1x * e2y - e1y * e2x;
+    normals[p1] += nx;
+    normals[p1 + 1] += ny;
+    normals[p1 + 2] += nz;
+    normals[p2] += nx;
+    normals[p2 + 1] += ny;
+    normals[p2 + 2] += nz;
+    normals[p3] += nx;
+    normals[p3 + 1] += ny;
+    normals[p3 + 2] += nz;
+  }
+  for (let i = 0; i < vertexCount; i++) {
+    const idx = i * 3;
+    const length = Math.sqrt(
+      normals[idx] * normals[idx] +
+      normals[idx + 1] * normals[idx + 1] +
+      normals[idx + 2] * normals[idx + 2]
+    );
+    if (length > 0) {
+      normals[idx] /= length;
+      normals[idx + 1] /= length;
+      normals[idx + 2] /= length;
+    }
+  }
+
+  return normals;
+}
+
+// The route is decided by decoded UTF-16 length. UTF-8 uses at most three
+// bytes per code unit plus a possible BOM. Near the cutoff, only count
+// parts known to be ASCII. If unsure, use the original text-based decision.
+function definitelyLarge(parts) {
+  const bytes = parts.reduce((total, part) => total + part.length, 0);
+  if (bytes <= FAST_PATH_XML_BYTES) return false;
+  if (bytes > 3 * (FAST_PATH_XML_BYTES + parts.length)) return true;
+  let ascii = 0;
+  for (const part of parts) {
+    if (isAscii(part)) ascii += part.length;
+    if (ascii > FAST_PATH_XML_BYTES) return true;
+  }
+  return false;
+}
+
 class Simple3MFLoader {
   constructor(options = {}) {
     this.targetTriangles = options.targetTriangles || PREVIEW_3MF_TARGET_TRIANGLES;
@@ -353,21 +423,28 @@ class Simple3MFLoader {
     try {
       const uint8Array = new Uint8Array(data);
       // Leave embedded G-code, textures and thumbnails compressed.
-      const unzipped = fflate.unzipSync(uint8Array, {
-        filter: entry => /\.(model|rels|config)$/i.test(entry.name)
-      });
+      const unzipped = read3mfParts(uint8Array);
       const modelEntries = Object.keys(unzipped).filter(k => k.toLowerCase().endsWith('.model'));
       if (modelEntries.length === 0) {
         throw new Error('No .model parts found in 3MF file');
       }
 
       const textDecoder = new TextDecoder();
+      const colorInfo = readColorContext(unzipped);
       const modelXmlParts = modelEntries.map(path => {
-        const xml = textDecoder.decode(unzipped[path]);
+        const xml = unzipped[path];
         delete unzipped[path];
         return xml;
       });
-      this.colorCtx = readColorContext(unzipped);
+      this.colorCtx = colorInfo;
+      const keepBytes = (colorInfo || modelEntries.length === 1) &&
+        definitelyLarge(modelXmlParts) && native.available();
+      const single = keepBytes && !colorInfo && singleRawMesh(modelXmlParts[0]);
+      if (!keepBytes || (!colorInfo && !single)) {
+        for (let i = 0; i < modelXmlParts.length; i++) {
+          modelXmlParts[i] = textDecoder.decode(modelXmlParts[i]);
+        }
+      }
 
       // Fast path skips build/item transforms and object types — only safe for a
       // single dense mesh (HueForge). Multi-part plates and negative volumes
@@ -382,10 +459,12 @@ class Simple3MFLoader {
         this.postStatus('Multi-part model — placing parts for preview...');
         return this.parsePlacedWithoutDom(modelXmlParts, modelEntries, unzipped);
       }
-      const meshCount = countMeshesInXmlParts(modelXmlParts);
+      const meshCount = single ? 1 : countMeshesInXmlParts(modelXmlParts);
       if (meshCount <= 1) {
         this.postStatus('Large model detected — building simplified preview...');
-        const fast = extractAllMeshesFast(modelXmlParts, this.targetTriangles);
+        const fast = single
+          ? simplifyForPreview(single.positions, single.indices, this.targetTriangles)
+          : extractAllMeshesFast(modelXmlParts, this.targetTriangles);
         if (fast.simplified) {
           this.postStatus(
             `Simplified preview: ${fast.keptTriangles.toLocaleString('en-US')} of ` +
@@ -586,16 +665,8 @@ class Simple3MFLoader {
       const part = partBuffers.get(partId);
       if (!part.name && instance.name) part.name = instance.name;
       const offset = part.vertices;
-      for (let i = 0; i < positions.length; i += 3) {
-        part.positions.push3(positions[i], positions[i + 1], positions[i + 2]);
-      }
-      for (let i = 0; i < instance.indices.length; i += 3) {
-        part.indices.push3(
-          instance.indices[i] + offset,
-          instance.indices[i + 1] + offset,
-          instance.indices[i + 2] + offset
-        );
-      }
+      appendView(part.positions, positions);
+      appendView(part.indices, instance.indices, offset);
       part.vertices += positions.length / 3;
       this.pushFilaments(part, instance.indices.length / 3, instance.paints, {
         topId: instance.topId,
@@ -952,39 +1023,38 @@ class Simple3MFLoader {
 
   groupByFilament(positions, indices, filaments, targetTriangles = this.targetTriangles) {
     const triangleCount = indices.length / 3;
-    const counts = new Map();
-    for (let t = 0; t < triangleCount; t++) counts.set(filaments[t], (counts.get(filaments[t]) || 0) + 1);
-    if (counts.size === 1 && triangleCount <= targetTriangles) {
-      const groups = [{ start: 0, count: indices.length, filament: filaments[0] }];
-      return { positions, indices, groups, simplified: false, sourceTriangles: triangleCount, keptTriangles: triangleCount };
-    }
-    const order = [...counts.keys()].sort((a, b) => a - b);
-    const subsets = new Map(order.map((f) => [f, { indices: new Uint32Array(counts.get(f) * 3), length: 0 }]));
-    for (let t = 0; t < triangleCount; t++) {
-      const subset = subsets.get(filaments[t]);
-      subset.indices[subset.length++] = indices[t * 3];
-      subset.indices[subset.length++] = indices[t * 3 + 1];
-      subset.indices[subset.length++] = indices[t * 3 + 2];
-    }
+    if (filaments.length !== triangleCount || !triangleCount) throw new Error('Invalid filament count');
+    const colors = new Uint32Array(256);
+    const sorted = new Uint32Array(indices.length);
+    const n = groupColors(indices, filaments, colors, sorted);
+    const target = n === 1 ? indices : sorted;
     const groups = [];
-    if (triangleCount <= targetTriangles) {
-      const sorted = new Uint32Array(indices.length);
-      let start = 0;
-      for (const f of order) {
-        const subset = subsets.get(f).indices;
-        sorted.set(subset, start);
-        groups.push({ start, count: subset.length, filament: f });
-        start += subset.length;
+    const order = [];
+    const subsets = new Map();
+    let start = 0;
+    for (let f = 0; f < 256; ++f) {
+      if (!colors[f]) continue;
+      if (triangleCount <= targetTriangles) {
+        groups.push({ start, count: colors[f], filament: f });
+      } else {
+        order.push(f);
+        subsets.set(f, { indices: target.subarray(start, start + colors[f]) });
       }
-      return { positions, indices: sorted, groups, simplified: false, sourceTriangles: triangleCount, keptTriangles: triangleCount };
+      start += colors[f];
     }
+    if (triangleCount <= targetTriangles) {
+      return { positions, indices: target, groups, simplified: false,
+        sourceTriangles: triangleCount, keptTriangles: triangleCount };
+    }
+
+    const sharedForPart = {};
     const outPositions = new GrowableFloat32Array();
     const outIndices = new GrowableUint32Array();
     let vertexOffset = 0;
     for (const f of order) {
       const subset = subsets.get(f).indices;
       const share = Math.max(500, Math.round(targetTriangles * (subset.length / 3) / triangleCount));
-      const simplified = simplifyForPreview(positions, subset, share);
+      const simplified = simplifyForPreview(positions, subset, share, sharedForPart);
       // Unsimplified groups still index the full vertex array; keep only what they use.
       let pos = simplified.positions;
       let idx = simplified.indices;
@@ -1005,8 +1075,8 @@ class Simple3MFLoader {
         pos = compactPos.toArray();
       }
       const start = outIndices.length;
-      for (let i = 0; i < pos.length; i += 3) outPositions.push3(pos[i], pos[i + 1], pos[i + 2]);
-      for (let i = 0; i < idx.length; i += 3) outIndices.push3(idx[i] + vertexOffset, idx[i + 1] + vertexOffset, idx[i + 2] + vertexOffset);
+      appendView(outPositions, pos);
+      appendView(outIndices, idx, vertexOffset);
       vertexOffset += pos.length / 3;
       groups.push({ start, count: idx.length, filament: f });
     }
@@ -1145,50 +1215,10 @@ class Simple3MFLoader {
   }
 
   makeGeometryJson(positions, indices) {
-    const vertexCount = positions.length / 3;
     const triangleCount = indices.length / 3;
-    const normals = new Float32Array(vertexCount * 3);
-
-    for (let i = 0; i < triangleCount; i++) {
-      const base = i * 3;
-      const i1 = indices[base];
-      const i2 = indices[base + 1];
-      const i3 = indices[base + 2];
-      const p1 = i1 * 3;
-      const p2 = i2 * 3;
-      const p3 = i3 * 3;
-      const e1x = positions[p2] - positions[p1];
-      const e1y = positions[p2 + 1] - positions[p1 + 1];
-      const e1z = positions[p2 + 2] - positions[p1 + 2];
-      const e2x = positions[p3] - positions[p1];
-      const e2y = positions[p3 + 1] - positions[p1 + 1];
-      const e2z = positions[p3 + 2] - positions[p1 + 2];
-      const nx = e1y * e2z - e1z * e2y;
-      const ny = e1z * e2x - e1x * e2z;
-      const nz = e1x * e2y - e1y * e2x;
-      normals[p1] += nx;
-      normals[p1 + 1] += ny;
-      normals[p1 + 2] += nz;
-      normals[p2] += nx;
-      normals[p2 + 1] += ny;
-      normals[p2 + 2] += nz;
-      normals[p3] += nx;
-      normals[p3 + 1] += ny;
-      normals[p3 + 2] += nz;
-    }
-    for (let i = 0; i < vertexCount; i++) {
-      const idx = i * 3;
-      const length = Math.sqrt(
-        normals[idx] * normals[idx] +
-        normals[idx + 1] * normals[idx + 1] +
-        normals[idx + 2] * normals[idx + 2]
-      );
-      if (length > 0) {
-        normals[idx] /= length;
-        normals[idx + 1] /= length;
-        normals[idx + 2] /= length;
-      }
-    }
+    const originalCount = positions.length / 3;
+    ({ positions, indices } = compactPreview(positions, indices));
+    const normals = previewNormals(positions, indices);
 
     const uuid = this.generateUUID();
     return {
@@ -1196,6 +1226,7 @@ class Simple3MFLoader {
       geometry: {
         uuid,
         type: 'BufferGeometry',
+        ...(originalCount > 80000 && positions.length / 3 <= 80000 ? { userData: { previewDenseSource: true } } : {}),
         data: {
           attributes: {
             position: { itemSize: 3, type: 'Float32Array', array: positions },
@@ -1268,63 +1299,10 @@ class Simple3MFLoader {
   }
 
   buildThreeObject(positions, indices, previewMeta = {}) {
-    const vertexCount = positions.length / 3;
     const triangleCount = indices.length / 3;
-    const normals = new Float32Array(vertexCount * 3);
-
-    for (let i = 0; i < triangleCount; i++) {
-      const base = i * 3;
-      const i1 = indices[base];
-      const i2 = indices[base + 1];
-      const i3 = indices[base + 2];
-      const p1 = i1 * 3;
-      const p2 = i2 * 3;
-      const p3 = i3 * 3;
-
-      const v1x = positions[p1];
-      const v1y = positions[p1 + 1];
-      const v1z = positions[p1 + 2];
-      const v2x = positions[p2];
-      const v2y = positions[p2 + 1];
-      const v2z = positions[p2 + 2];
-      const v3x = positions[p3];
-      const v3y = positions[p3 + 1];
-      const v3z = positions[p3 + 2];
-
-      const e1x = v2x - v1x;
-      const e1y = v2y - v1y;
-      const e1z = v2z - v1z;
-      const e2x = v3x - v1x;
-      const e2y = v3y - v1y;
-      const e2z = v3z - v1z;
-
-      const nx = e1y * e2z - e1z * e2y;
-      const ny = e1z * e2x - e1x * e2z;
-      const nz = e1x * e2y - e1y * e2x;
-
-      normals[p1] += nx;
-      normals[p1 + 1] += ny;
-      normals[p1 + 2] += nz;
-      normals[p2] += nx;
-      normals[p2 + 1] += ny;
-      normals[p2 + 2] += nz;
-      normals[p3] += nx;
-      normals[p3 + 1] += ny;
-      normals[p3 + 2] += nz;
-    }
-
-    for (let i = 0; i < vertexCount; i++) {
-      const idx = i * 3;
-      const nx = normals[idx];
-      const ny = normals[idx + 1];
-      const nz = normals[idx + 2];
-      const length = Math.sqrt(nx * nx + ny * ny + nz * nz);
-      if (length > 0) {
-        normals[idx] = nx / length;
-        normals[idx + 1] = ny / length;
-        normals[idx + 2] = nz / length;
-      }
-    }
+    const originalCount = positions.length / 3;
+    ({ positions, indices } = compactPreview(positions, indices));
+    const normals = previewNormals(positions, indices);
 
     const geomUuid = this.generateUUID();
     const matUuid = this.generateUUID();
@@ -1342,6 +1320,7 @@ class Simple3MFLoader {
       geometries: [{
         uuid: geomUuid,
         type: 'BufferGeometry',
+        ...(originalCount > 80000 && positions.length / 3 <= 80000 ? { userData: { previewDenseSource: true } } : {}),
         data: {
           attributes: {
             position: { itemSize: 3, type: 'Float32Array', array: positions },
@@ -1374,6 +1353,107 @@ class Simple3MFLoader {
       return v.toString(16);
     });
   }
+}
+
+// Keep the same bounds as Three.js. The camera and floor use the axis extrema
+// and the farthest point from their midpoint, even if no face references them.
+function compactJS(p, t, used, positions, indices) {
+  used.fill(0);
+  if (!p.length || p.length !== used.length * 3 || t.length % 3 || indices.length !== t.length) return -1;
+  for (const i of t) {
+    if (i >= used.length) return -1;
+    used[i] = 1;
+  }
+  const low = [Infinity, Infinity, Infinity];
+  const high = [-Infinity, -Infinity, -Infinity];
+  const extreme = new Uint32Array(6);
+  for (let i = 0; i < used.length; i++) {
+    for (let axis = 0; axis < 3; axis++) {
+      const value = p[3 * i + axis];
+      if (!Number.isFinite(value)) return -1;
+      if (value < low[axis]) { low[axis] = value; extreme[axis] = i; }
+      if (value > high[axis]) { high[axis] = value; extreme[axis + 3] = i; }
+    }
+  }
+  for (const i of extreme) used[i] = 1;
+  const [cx, cy, cz] = low.map((v, axis) => (v + high[axis]) * 0.5);
+  let max = -1, far = 0;
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i] - cx, y = p[i + 1] - cy, z = p[i + 2] - cz;
+    const d = x * x + y * y + z * z;
+    if (d > max) { max = d; far = i; }
+  }
+  used[far / 3] = 1;
+  let n = 0;
+  for (let i = 0; i < used.length; i++) {
+    if (!used[i]) continue;
+    if (n * 3 + 3 > positions.length) return -1;
+    positions[n * 3] = p[i * 3];
+    positions[n * 3 + 1] = p[i * 3 + 1];
+    positions[n * 3 + 2] = p[i * 3 + 2];
+    used[i] = n++;
+  }
+  for (let i = 0; i < t.length; ++i) indices[i] = used[t[i]];
+  return n;
+}
+
+function compactPreview(p, t) {
+  const exact = view => view.byteLength === view.buffer.byteLength ? view : view.slice();
+  // A dense indexed mesh usually needs no remap. Trim any spare capacity
+  // either way so Electron does not carry large unused backing buffers.
+  if (p.length > 12288 && p.length > t.length * 0.8 && p.length <= 12000000 &&
+      p.length % 3 === 0 && t.length > 0 && t.length <= 30000000) {
+    const used = new Uint32Array(p.length / 3);
+    const positions = new Float32Array(Math.min(p.length, (t.length + 7) * 3));
+    const indices = new Uint32Array(t.length);
+    const n = native.compact(p, t, used, positions, indices) ?? compactJS(p, t, used, positions, indices);
+    if (n > 0 && n * 3 <= positions.length && n * 3 < p.length) {
+      return { positions: exact(positions.subarray(0, n * 3)), indices };
+    }
+  }
+  return { positions: exact(p), indices: exact(t) };
+}
+
+// Stable counting sort. Filament IDs are bytes and counts are in index units.
+function groupColors(indices, filaments, counts, sorted) {
+  const fast = native.groups(indices, filaments, counts, sorted);
+  if (fast > 0) return fast;
+  counts.fill(0);
+  for (let t = 0; t < filaments.length; ++t) counts[filaments[t]] += 3;
+  let n = 0, start = 0;
+  const offsets = new Uint32Array(256);
+  for (let f = 0; f < 256; ++f) {
+    if (counts[f]) {
+      ++n;
+      offsets[f] = start;
+      start += counts[f];
+    }
+  }
+  if (n === 1) return n;
+  for (let t = 0; t < filaments.length; ++t) {
+    const f = filaments[t], at = offsets[f];
+    sorted[at] = indices[3 * t];
+    sorted[at + 1] = indices[3 * t + 1];
+    sorted[at + 2] = indices[3 * t + 2];
+    offsets[f] += 3;
+  }
+  return n;
+}
+
+function appendView(dst, src, offset = 0) {
+  const size = dst.length + src.length;
+  if (size > dst.capacity) {
+    while (dst.capacity < size) dst.capacity *= 2;
+    const copy = new dst.array.constructor(dst.capacity);
+    copy.set(dst.array.subarray(0, dst.length));
+    dst.array = copy;
+  }
+  if (offset === 0) dst.array.set(src, dst.length);
+  else {
+    const array = dst.array, at = dst.length;
+    for (let i = 0; i < src.length; ++i) array[at + i] = src[i] + offset;
+  }
+  dst.length = size;
 }
 
 module.exports = { Simple3MFLoader, PREVIEW_3MF_TARGET_TRIANGLES, collectSlicerSkipIds };

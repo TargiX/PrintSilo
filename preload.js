@@ -4,6 +4,25 @@ const { version } = require('./package.json');
 // Track registered channels to prevent duplicates in hidden window
 const registeredChannels = new Set();
 
+// Coalesce same-turn settings reads only. Flush before any write.
+const settingRequests = new Map();
+function flushSettings() {
+  if (!settingRequests.size) return;
+  const batch = [...settingRequests];
+  settingRequests.clear();
+  ipcRenderer.invoke('get-settings-batch', batch.map(([key]) => key))
+    .then(values => batch.forEach(([,req], i) => req.resolve(values[i])))
+    .catch(() => batch.forEach(([key,req]) => ipcRenderer.invoke('get-setting', key).then(req.resolve, req.reject)));
+}
+function getSetting(key) {
+  if (settingRequests.has(key)) return settingRequests.get(key).promise;
+  if (settingRequests.size === 256) flushSettings();
+  if (!settingRequests.size) queueMicrotask(flushSettings);
+  const req = Promise.withResolvers();
+  settingRequests.set(key, req);
+  return req.promise;
+}
+
 // --server is fixed for the lifetime of this window. Share the first
 // request with preview listeners, including callers arriving before it resolves.
 let isServerModeCached = null;
@@ -56,6 +75,38 @@ ipcRenderer.on = function(channel, ...args) {
   return originalOn(channel, ...args);
 };
 
+// Let Chromium decode the original images while the UI scripts are loading.
+// Hold the Image objects only through first paint. Failures still use the
+// regular thumbnail queue, including when a different query wins the race.
+let startupCovers = null;
+if (process.isMainFrame && location.hostname === '127.0.0.1' && location.pathname === '/') {
+  startupCovers = ipcRenderer.invoke('startup-covers').then(packet => {
+    if (!packet) return null;
+    const images = [];
+    const cards = packet.covers.map(({index,id,filePath,prefix,bytes}) => {
+      const image = prefix + Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength).toString('base64');
+      if (index >= 30) return {index,id,filePath,image};
+      const el = new Image();
+      el.decoding = 'async';
+      el.src = image;
+      images.push(el);
+      el.decode().catch(() => {});
+      return {index,id,filePath,image};
+    });
+    setTimeout(() => { images.length = 0; }, 2000);
+    return {token:packet.token, cards};
+  }).catch(error => { console.warn('Cover prefetch skipped:',error.message); return null; });
+  setTimeout(() => { startupCovers = null; }, 5500);
+}
+async function catalogFast(filters, outline) {
+  const result = await ipcRenderer.invoke('catalog-fast', filters, outline);
+  if (!result?.token) return result;
+  const ready = await startupCovers;
+  startupCovers = null;
+  if (ready?.token !== result.token) return result.page;
+  return {page:result.page, cards:ready.cards};
+}
+
 contextBridge.exposeInMainWorld('electron', {
   isServerMode: getServerMode,
   sendSupportLogs: (payload) => ipcRenderer.invoke('send-support-logs', payload || {}),
@@ -72,6 +123,10 @@ contextBridge.exposeInMainWorld('electron', {
   saveDirectory: (directoryPath) => ipcRenderer.invoke('save-directory', directoryPath),
   scanDirectory: (directoryPath, options) => ipcRenderer.invoke('scan-directory', directoryPath, options || {}),
   getModel: (filePath) => ipcRenderer.invoke('get-model', filePath),
+  catalogFast,
+  catalogGroups: keys => ipcRenderer.invoke('catalog-groups', keys),
+  catalogPage: (filters, outline) => ipcRenderer.invoke('catalog-page', filters, outline),
+  catalogDetails: ids => ipcRenderer.invoke('catalog-details', ids),
   getModelsFiltered: (filters) => ipcRenderer.invoke('get-models-filtered', filters),
   getFolderTree: () => ipcRenderer.invoke('get-folder-tree'),
   saveModel: (modelData) => ipcRenderer.invoke('save-model', modelData),
@@ -212,8 +267,8 @@ contextBridge.exposeInMainWorld('electron', {
   getAdditionalFileTypesCatalog: () => ipcRenderer.invoke('get-additional-file-types-catalog'),
   getModelCountByFileTypeIds: (catalogIds) => ipcRenderer.invoke('get-model-count-by-file-type-ids', catalogIds),
   removeModelsByFileTypeIds: (catalogIds) => ipcRenderer.invoke('remove-models-by-file-type-ids', catalogIds),
-  getSetting: (key) => ipcRenderer.invoke('get-setting', key),
-  saveSetting: (key, value) => ipcRenderer.invoke('save-setting', key, value),
+  getSetting,
+  saveSetting: (key, value) => { flushSettings(); return ipcRenderer.invoke('save-setting', key, value); },
   getDefaultAIPrompt: () => ipcRenderer.invoke('get-default-ai-prompt'),
   startExtensionServer: (port) => ipcRenderer.invoke('start-extension-server', port),
   stopExtensionServer: () => ipcRenderer.invoke('stop-extension-server'),
@@ -277,6 +332,7 @@ contextBridge.exposeInMainWorld('electron', {
   onPingRequest: (callback) => ipcRenderer.on('ping', callback),
   showContextMenu: (filePath) => ipcRenderer.invoke('show-context-menu', filePath),
   executeContextMenuAction: (requestId, itemIndex, subIndex) => ipcRenderer.invoke('execute-context-menu-action', requestId, itemIndex, subIndex),
+  onLibraryUpdated: callback => ipcRenderer.on('library-updated', () => callback()),
   onRefreshGrid: (callback) => ipcRenderer.on('refresh-grid', callback),
   onLibrarySoftRemoved: (callback) => {
     ipcRenderer.removeAllListeners('library-soft-removed');
@@ -468,7 +524,23 @@ contextBridge.exposeInMainWorld('electron', {
   showInputDialog: (options) => ipcRenderer.invoke('show-input-dialog', options),
   pull3MFMetadata: (filePaths) => ipcRenderer.invoke('pull-3mf-metadata', filePaths),
   readModelFile: (filePath) => ipcRenderer.invoke('read-model-file', filePath),
+  previewDisk: (action, value) => ipcRenderer.invoke('preview-disk', action, value),
+  gridCards: keys => ipcRenderer.invoke('grid-cards', keys),
+  gridStore: (key,image) => ipcRenderer.invoke('grid-store', key,image),
+  tileSTL: file => ipcRenderer.invoke('tile-stl',file),
+  previewSTL: async file => {
+    const result = await ipcRenderer.invoke('preview-stl', file);
+    if (!result?.diskEntry) return result;
+    // Only the trusted main process chooses the cache path. The renderer
+    // receives typed arrays, never file access or the private path.
+    const cache = require('./preview-cache').createPreviewCache(150 * 1024 ** 2);
+    const entry = await cache.read(result.diskEntry);
+    if (entry?.object?.type === 'STL') return entry.geometries[0].data;
+    return ipcRenderer.invoke('preview-stl', file, true);
+  },
   parse3MFPreview: (filePath, requestId) => ipcRenderer.invoke('parse-3mf-preview', filePath, requestId),
+  get3MFPreviewIfChanged: (filePath, requestId, revision = '') =>
+    ipcRenderer.invoke('parse-3mf-preview', filePath, requestId, revision),
   cancel3MFPreview: (requestId) => ipcRenderer.invoke('cancel-3mf-preview', requestId),
   on3MFPreviewStatus: (callback) => ipcRenderer.on('3mf-preview-status', (event, requestId, message) => callback(requestId, message)),
   getGpuInfo: () => ipcRenderer.invoke('get-gpu-info'),

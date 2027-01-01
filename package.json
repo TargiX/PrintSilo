@@ -1,7 +1,7 @@
 {
   "name": "printsilo",
   "productName": "PrintSilo",
-  "version": "3.1.3",
+  "version": "3.2.0-beta.1",
   "description": "PrintSilo: a 3D print model library (fork of Printventory)",
   "homepage": "https://printsilo.app",
   "main": "main.js",
@@ -11,6 +11,8 @@
     "build": "electron-builder -mw",
     "prebuild:mac": "node scripts/check-mac-dependencies.js",
     "build:mac": "node scripts/build-mac.js",
+    "build:3mf-native": "node scripts/build-3mf-native.js",
+    "test:3mf": "node --test tests/3mf-acceleration.test.js tests/mesh-preview.test.js tests/preview-3mf-typed-arrays.test.js tests/production-3mf-meshy.test.js tests/threemf-colors.test.js tests/preview-cache.test.js flatten-3mf-stl.test.js",
     "build:win": "node scripts/build-win.js",
     "build:store": "node scripts/build-store.js",
     "build:linux": "node scripts/build-linux-appimage.js",
@@ -83,6 +85,7 @@
     "nativeRebuilder": "legacy",
     "appId": "app.printsilo.desktop",
     "copyright": "Copyright © 2026 Ilya Moskovkin. Based on Printventory © 2026 TechJeeper Designs (MIT).",
+    "beforePack": "scripts/build-3mf-native.js",
     "afterPack": "scripts/after-pack-linux-sandbox.js",
     "publish": {
       "provider": "github",
@@ -94,6 +97,16 @@
       "writeUpdateInfo": false
     },
     "mac": {
+      "extraResources": [
+        {
+          "from": "native/mesh3mf/dist/printsilo_3mf.node",
+          "to": "printsilo_3mf.node"
+        },
+        {
+          "from": "native/mesh3mf/dist/printsilo-scan",
+          "to": "printsilo-scan"
+        }
+      ],
       "category": "public.app-category.utilities",
       "icon": "logo.icns",
       "hardenedRuntime": true,
@@ -203,6 +216,9 @@
     "files": [
       "main.js",
       "catalog-read.js",
+      "catalog-performance.js",
+      "library-watch.js",
+      "scan-summary.js",
       "db-repair.js",
       "bundle-keys.js",
       "zip-extract.js",
@@ -286,8 +302,12 @@
       "preview.js",
       "query-builder.js",
       "preview-3mf-worker-node.js",
+      "stl-worker.js",
       "preview-cache.js",
       "threemf-loader-simple.js",
+      "threemf-archive.js",
+      "threemf-fast.js",
+      "threemf-native.js",
       "threemf-mesh-extract.js",
       "3d.png",
       "file-icon.png",
@@ -404,6 +424,9 @@
     "puppeteer-core": {
       "basic-ftp": "5.3.1"
     }
+  },
+  "optionalDependencies": {
+    "fsevents": "2.3.2"
   },
   "dependencies": {
     "acme-client": "^5.4.0",

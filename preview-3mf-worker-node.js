@@ -33,6 +33,9 @@ parentPort.on('message', async ({ filePath, buffer }) => {
     postStatus('Parsing 3MF data...');
     const loader = new Simple3MFLoader({ onStatus: postStatus });
     const jsonData = loader.parse(arrayBuffer);
+    if (process.env.PRINTVENTORY_3MF_DIAGNOSTICS === '1') {
+      console.info('[3MF] ' + JSON.stringify(require('./threemf-native.js').diagnostics()));
+    }
     arrayBuffer = null;
 
     if (!jsonData) {

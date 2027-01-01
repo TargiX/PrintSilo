@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Cross-platform script to create Docker distribution package for Printventory
+// Cross-platform script to create Docker distribution package for PrintSilo
 
 const fs = require('fs');
 const path = require('path');
@@ -9,10 +9,10 @@ const packageJson = JSON.parse(fs.readFileSync('package.json', 'utf8'));
 const version = packageJson.version;
 
 const distDir = 'dist';
-const dockerDistDir = path.join(distDir, `printventory-docker-${version}`);
-const dockerDistZip = path.join(distDir, `printventory-docker-${version}.zip`);
+const dockerDistDir = path.join(distDir, `printsilo-docker-${version}`);
+const dockerDistZip = path.join(distDir, `printsilo-docker-${version}.zip`);
 
-console.log(`Creating Docker distribution for Printventory ${version}...`);
+console.log(`Creating Docker distribution for PrintSilo ${version}...`);
 
 // Create distribution directory
 if (!fs.existsSync(distDir)) {
@@ -78,10 +78,13 @@ const filesToCopy = [
   'thumbnail-skip.js',
   'ai-rate-limit.js',
   'support-logs.js',
-  'support-webhook.json',
+  '.npmrc',
   'parse-worker.js',
   'preview-3mf-worker-node.js',
   'threemf-loader-simple.js',
+  'threemf-archive.js',
+  'threemf-fast.js',
+  'threemf-native.js',
   'threemf-mesh-extract.js',
   'preview.js',
   'query-builder.js',
@@ -162,25 +165,25 @@ if (fs.existsSync('vendor')) {
 }
 
 // Create README
-const readmeContent = `# Printventory Docker Distribution
+const readmeContent = `# PrintSilo Docker Distribution
 
-This package contains everything needed to run Printventory in server mode using Docker.
+This package contains everything needed to run PrintSilo in server mode using Docker.
 
 ## Quick Start
 
 1. **Extract this archive:**
    \`\`\`bash
-   unzip printventory-docker-*.zip
-   cd printventory-docker-*
+   unzip printsilo-docker-*.zip
+   cd printsilo-docker-*
    \`\`\`
 
 2. **Build and run with Docker Compose:**
    \`\`\`bash
-   docker-compose up -d
+   docker compose up --build -d
    \`\`\`
 
 3. **Access the server:**
-   Open your browser to: http://localhost:5000 (or https:// if you enable TLS)
+   Open your browser to: http://127.0.0.1:5000 (or https:// if you enable TLS)
 
 ## HTTPS in Docker (optional)
 
@@ -194,15 +197,15 @@ Environment variables \`PRINTVENTORY_TLS_CERT\` and \`PRINTVENTORY_TLS_KEY\` sti
 
 \`\`\`bash
 # Build the image
-docker build -t printventory:latest .
+docker build -t printsilo-local:server .
 
 # Run the container
 docker run -d \\
-  --name printventory-server \\
-  -p 5000:5000 \\
-  -v printventory-data:/root/.config/printventory \\
+  --name printsilo-server \\
+  -p 127.0.0.1:5000:5000 \\
+  -v printsilo-data:/root/.config/PrintSilo \\
   --restart unless-stopped \\
-  printventory:latest
+  printsilo-local:server
 \`\`\`
 
 ## Network Shares
@@ -234,7 +237,7 @@ try {
     execSync(`powershell -Command "Compress-Archive -Path '${dockerDistDir}\\*' -DestinationPath '${dockerDistZip}' -Force"`, { stdio: 'inherit' });
   } else {
     // Use zip command
-    execSync(`cd ${dockerDistDir} && zip -r ../printventory-docker-${version}.zip .`, { stdio: 'inherit' });
+    execSync(`cd ${dockerDistDir} && zip -r ../printsilo-docker-${version}.zip .`, { stdio: 'inherit' });
   }
 } catch (err) {
   console.error('Error creating zip archive:', err.message);
@@ -253,7 +256,7 @@ console.log(`  Size: ${sizeMB} MB`);
 console.log('');
 console.log('To distribute:');
 console.log(`  1. Upload ${path.basename(dockerDistZip)} to your release page`);
-console.log('  2. Users can extract and run: docker-compose up -d');
+console.log('  2. Users can extract and run: docker compose up --build -d');
 
 
 

@@ -90,6 +90,9 @@ function addElectronBuildResources(set, pkg) {
 const EXTRA_ALWAYS = [
   'package.json',
   'package-lock.json',
+  'native/mesh3mf/bridge.c',
+  'native/mesh3mf/mesh.rs',
+  'native/mesh3mf/walk.rs',
   'Dockerfile',
   'Dockerfile.build-linux',
   'docker-compose.yml',
