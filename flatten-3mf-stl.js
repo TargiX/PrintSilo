@@ -3,12 +3,12 @@
 /**
  * Turn a 3MF into one binary STL.
  * stl-thumb's 3MF reader fails with "failed to fill whole buffer" on many
- * ordinary packages (zip data descriptors). fflate reads those zips, and this
+ * ordinary packages (zip data descriptors). The central directory supplies sizes, and this
  * bakes build/component transforms into a single mesh stl-thumb can render.
  */
 
 const fs = require('fs');
-const fflate = require('fflate');
+const { read3mfParts } = require('./threemf-archive');
 const { extractMeshFromXml } = require('./threemf-mesh-extract');
 
 const OBJECT_RE = /<(?:\w+:)?object\b([^>]*)>([\s\S]*?)<\/(?:\w+:)?object>/gi;
@@ -256,7 +256,7 @@ function flatten3mfBufferToStl(buffer) {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   let unzipped;
   try {
-    unzipped = fflate.unzipSync(bytes);
+    unzipped = read3mfParts(bytes, true);
   } catch (err) {
     throw new Error(`Failed to read 3MF zip: ${err.message || err}`);
   }

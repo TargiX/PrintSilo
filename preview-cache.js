@@ -19,10 +19,11 @@ function geometryBytes(json) {
   return size;
 }
 
-async function writePreview(file, json, maxBytes) {
+async function writePreview(file, json, maxBytes, reserve) {
   if (geometryBytes(json) > maxBytes) return false;
   const body = serialize(json);
   if (body.length + HEADER_BYTES > maxBytes) return false;
+  if (!await reserve(body.length + HEADER_BYTES)) return false;
   const header = Buffer.alloc(HEADER_BYTES);
   header.write(MAGIC);
   header.writeUInt32LE(crc32(body), 4);
@@ -45,65 +46,80 @@ async function writePreview(file, json, maxBytes) {
   }
 }
 
-// Only manage hash-named binary previews in our own versioned directory.
-// Index once on the first successful write. Cache hits update recency in RAM.
-function diskBudget(limit) {
+// One serialized budget across both formats, including legacy hash-named files.
+// Reserve space before opening the temporary file, not after the rename.
+function createPreviewCache(maxBytes, totalBytes = 1024 ** 3) {
+  let active = null, pending = null, directory, total = 0, generation = 0;
   const files = new Map();
-  let total = 0;
-  let directory = null;
-  const isEntry = name => /^[0-9a-f]{64}\.bin$/.test(name);
-
-  function touch(file, size = files.get(file)) {
-    if (size == null) return;
-    total += size - (files.get(file) || 0);
-    files.delete(file);
-    files.set(file, size);
+  let tail = Promise.resolve();
+  function serial(fn) {
+    const next = tail.then(fn);
+    tail = next.catch(() => {});
+    return next;
   }
-
-  async function record(file, size) {
-    if (!isEntry(path.basename(file))) return;
-    const dir = path.dirname(file);
-    if (dir !== directory) {
-      const entries = (await fs.readdir(dir, { withFileTypes: true }))
-        .filter(entry => entry.isFile() && isEntry(entry.name));
-      const existing = [];
-      for (let i = 0; i < entries.length; i += 16) {
-        await Promise.all(entries.slice(i, i + 16).map(async entry => {
-          const name = path.join(dir, entry.name);
-          const stat = await fs.stat(name).catch(() => null);
-          if (stat) existing.push({ name, bytes: stat.size, time: stat.mtimeMs });
+  function touch(file, bytes = files.get(file)) {
+    if (bytes === undefined) return;
+    total += bytes - (files.get(file) || 0);
+    files.delete(file);
+    files.set(file, bytes);
+  }
+  async function index(dir) {
+    if (directory === dir) return;
+    const entries = [];
+    async function scan(folder, legacy) {
+      const list = await fs.readdir(folder, { withFileTypes: true }).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return [];
+      });
+      const stats = [];
+      for (const entry of list) {
+        if (legacy && entry.isDirectory() && /^v\d+$/.test(entry.name) && path.join(folder, entry.name) !== dir) {
+          await scan(path.join(folder, entry.name), false);
+        }
+        if (!entry.isFile() || !/^[a-f0-9]{64}\.(?:json|(?:thumb|bin|grid)(?:\.[a-f0-9-]{36}\.tmp)?)$/.test(entry.name)) continue;
+        const name = path.join(folder, entry.name);
+        stats.push(name);
+      }
+      for (let i=0; i<stats.length; i+=24) {
+        await Promise.all(stats.slice(i,i+24).map(async name => {
+          const stat = await fs.stat(name);
+          entries.push({ name, bytes: stat.size, time: name.endsWith('.tmp') ? 0 : stat.mtimeMs });
         }));
       }
-      files.clear();
-      total = 0;
-      for (const item of existing.sort((a, b) => a.time - b.time)) touch(item.name, item.bytes);
-      directory = dir;
     }
-    touch(file, size);
+    await scan(dir, false);
+    if (/^v\d+$/.test(path.basename(dir)) && path.basename(path.dirname(dir)) === '3mf-preview-cache')
+      await scan(path.dirname(dir), true);
+    files.clear();
+    total = 0;
+    for (const item of entries.sort((a,b) => a.time - b.time)) touch(item.name, item.bytes);
+    directory = dir;
+  }
+  async function trim(limit) {
     for (const [name, bytes] of files) {
-      if (total <= limit && files.size <= 512) break;
-      if (name === file) break;
-      try {
-        await fs.unlink(name);
-      } catch (error) {
-        if (error.code !== 'ENOENT') continue;
-      }
+      if (total <= limit && !name.endsWith('.tmp') && limit !== 0) break;
+      try { await fs.unlink(name); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
       total -= bytes;
       files.delete(name);
     }
   }
-  return { touch, record };
-}
-
-function createPreviewCache(maxBytes, totalBytes = Math.max(maxBytes, 1024 ** 3)) {
-  let active = null;
-  let pending = null;
-  const budget = diskBudget(totalBytes);
+  function configure(dir, bytes = totalBytes, clear = false) {
+    if (!Number.isSafeInteger(bytes) || bytes < 0) throw new Error('Invalid cache limit');
+    if (clear || bytes !== totalBytes) generation++;
+    totalBytes = bytes;
+    return serial(async () => {
+      await index(dir);
+      await trim(clear ? 0 : bytes);
+      return { used: total, limit: bytes, entries: files.size };
+    });
+  }
 
   async function read(file) {
+    if (!totalBytes) return null;
     // Switching A → B → A can outrun an atomic rename on slow disks.
-    if (pending?.file === file) return pending.json;
-    if (active?.file === file) return active.json;
+    if (pending?.file === file && pending.generation === generation) return pending.json;
+    if (active?.file === file && active.generation === generation) return active.json;
     try {
       const handle = await fs.open(file, 'r');
       let bytes;
@@ -127,7 +143,9 @@ function createPreviewCache(maxBytes, totalBytes = Math.max(maxBytes, 1024 ** 3)
           if (array && array.byteLength !== array.buffer.byteLength) field.array = array.slice();
         }
       }
-      budget.touch(file);
+      touch(file);
+      const now = new Date();
+      fs.utimes(file, now, now).catch(() => {});
       return json;
     } catch {
       // Missing, corrupt or incompatible with this V8. Rebuild from the original.
@@ -141,8 +159,16 @@ function createPreviewCache(maxBytes, totalBytes = Math.max(maxBytes, 1024 ** 3)
     pending = null;
     const { file, json, resolve } = active;
     try {
-      const bytes = await writePreview(file, json, maxBytes);
-      if (bytes) await budget.record(file, bytes);
+      const bytes = await serial(async () => {
+        if (active.generation !== generation || !totalBytes) return false;
+        await index(path.dirname(file));
+        const written = await writePreview(file, json, Math.min(maxBytes, totalBytes), async size => {
+          await trim(totalBytes - size);
+          return active.generation === generation;
+        });
+        if (written) touch(file, written);
+        return written;
+      });
       resolve(!!bytes);
     } catch (error) {
       console.warn('Error writing 3MF preview cache:', error.message);
@@ -152,16 +178,60 @@ function createPreviewCache(maxBytes, totalBytes = Math.max(maxBytes, 1024 ** 3)
     if (pending) setImmediate(drain);
   }
 
-  function schedule(file, json) {
+  function schedule(file, json, epoch = generation) {
+    if (!totalBytes || epoch !== generation) return Promise.resolve(false);
     return new Promise(resolve => {
       const idle = !pending && !active;
       pending?.resolve(false);
-      pending = { file, json, resolve };
+      pending = { file, json, resolve, generation };
       if (idle) setImmediate(drain);
     });
   }
 
-  return { read, schedule };
+  function hasFile(file) {
+    if (!totalBytes || !files.has(file)) return false;
+    touch(file);
+    return true;
+  }
+
+  // Small disposable grid images share the same serialized quota and eviction
+  // order as mesh previews. Never accept a file name from the renderer.
+  async function card(name) {
+    if (!directory) await tail;
+    if (!hasFile(name)) return null;
+    try {
+      const data = await fs.readFile(name);
+      if (data.length < 5 || data.length > (name.endsWith(".grid") ? 6144 : 256) * 1024 ||
+          data.readUInt32LE(0) !== crc32(data.subarray(4))) return null;
+      return data.subarray(4).toString('utf8');
+    } catch (err) {
+      if (err.code !== 'ENOENT') console.warn('Card cache read:', err.message);
+      return null;
+    }
+  }
+  function storeCard(name, text, epoch = generation) {
+    const size = typeof text === 'string' ? Buffer.byteLength(text) : 0;
+    const limit = name.endsWith('.grid') ? 6144 : name.endsWith('.thumb') ? 256 : 0;
+    if (!size || size + 4 > limit * 1024 || !totalBytes) return Promise.resolve(false);
+    return serial(async () => {
+      if (epoch !== generation || size + 4 > totalBytes) return false;
+      await index(path.dirname(name));
+      const bytes = Buffer.alloc(size + 4);
+      bytes.write(text,4,'utf8');
+      bytes.writeUInt32LE(crc32(bytes.subarray(4)),0);
+      await trim(totalBytes - bytes.length);
+      await fs.mkdir(path.dirname(name), {recursive:true});
+      const tmp = name + '.' + randomUUID() + '.tmp';
+      try {
+        await fs.writeFile(tmp,bytes,{flag:'wx',mode:0o600});
+        if (epoch !== generation) return false;
+        await fs.rename(tmp,name);
+        touch(name,bytes.length);
+        return true;
+      } finally { await fs.unlink(tmp).catch(() => {}); }
+    });
+  }
+  return { read, schedule, configure, hasFile, card, storeCard, epoch: () => generation };
 }
 
 // Desktop IPC carries typed arrays. Only the WebSocket transport needs plain

@@ -10,7 +10,7 @@ function loadFormat(extension) {
     // Dedicated workers have no DOMParser. Only the 3MF loader needs XML.
     importScripts('vendor/xmldom-worker-bundle.js');
     if (typeof DOMParser === 'undefined') self.DOMParser = __xmldom.DOMParser;
-    importScripts('vendor/worker-xmldom-queryselector-polyfill.js', 'threemf-mesh-extract.js', 'vendor/3MFLoader.js');
+    importScripts('vendor/worker-xmldom-queryselector-polyfill.js', 'threemf-fast.js', 'threemf-mesh-extract.js', 'vendor/3MFLoader.js');
   }
   if (extension === 'obj' && !THREE.OBJLoader) importScripts('vendor/OBJLoader.js');
   if (extension === 'ply' && !THREE.PLYLoader) importScripts('vendor/PLYLoader.js');

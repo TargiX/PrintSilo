@@ -2,6 +2,20 @@
 
 All notable changes contributed via pull request are documented in this file.
 
+## [3.2.0-beta.1] - 2027-01-02
+
+### Library and startup
+- The first page and its covers load while the desktop window opens. Gallery covers use a bounded first image. A changed library invalidates the snapshot.
+- The grid loads compact pages ahead of scrolling. It avoids rebuilding intermediate layouts while the view is stationary and gives visible images priority. Full model details load on demand.
+- Indexed catalog queries, batched thumbnail and settings requests, faster search and incremental scans reduce repeated work on large libraries. macOS can use native directory walking and filesystem notifications.
+- Desktop startup defers viewer and panel scripts. The grid checks image headers before rendering failure placeholders and reuses image validation within each group.
+
+### Viewer and storage
+- 3MF previews read selected archive entries, use faster mesh parsing and reuse recent geometry. The viewer limits redundant work, handles cancellation and releases idle resources. STL processing uses workers.
+- The universal macOS build includes Rust acceleration for supported 3MF and STL geometry, directory walking and catalog grouping. Other platforms use the JavaScript paths. Unsupported meshes retain the general parser.
+- Local grid snapshots, generated covers and STL/3MF previews share an eviction budget. Choose Off, 1, 2 (default), 5 or 10 GB in Settings and clear the cache without deleting library records.
+- Packaging includes the new workers and catalog modules. Regression tests cover scanning, grouping, cache limits, stale data, galleries, geometry and archive handling.
+
 ## [Unreleased]
 
 ### Refined interface

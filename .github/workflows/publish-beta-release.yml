@@ -26,6 +26,8 @@ on:
 
 jobs:
   publish-beta:
+    # The fork publishes installers on GitHub. External announcements are opt-in.
+    if: github.repository != 'TargiX/PrintSilo' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

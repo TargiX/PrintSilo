@@ -637,7 +637,7 @@
       const cancel = () => window.electron.cancel3MFPreview?.(id);
       signal.addEventListener('abort', cancel, { once: true });
       try {
-        const json = await window.electron.parse3MFPreview(filePath, id);
+        const json = await window.readPreview3mf(filePath, id, signal);
         signal.throwIfAborted();
         if (!json) throw new Error('Could not read this 3MF');
         return window.createPreview3mfObject(json);
@@ -722,6 +722,7 @@
       controls = null;
     }
     disposeModel();
+    renderer.renderLists.dispose();
     active.overlay.remove();
     active.container.classList.remove('ps-quick3d-on');
     active = null;

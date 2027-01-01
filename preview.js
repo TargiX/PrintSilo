@@ -34,6 +34,12 @@ console.log('[Preview] preview.js script loaded');
   let previewLoadToken = 0;
   let previewLoadController = null;
   let preview3mfRequestId = null;
+  // The card and full viewer share at most one desktop payload.
+  const MAX_REUSABLE_3MF_BYTES = 32 * 1024 * 1024;
+  const PREVIEW_IDLE_MS = 15000;
+  let last3mfPayload = null;
+  let payloadTimeout = null;
+  let idleStudio = null;
   let currentBundleGroupRecord = null;
   let previewFrom3mf = false;
   let previewParts = [];
@@ -518,6 +524,61 @@ console.log('[Preview] preview.js script loaded');
     return previewLoadToken;
   }
 
+  function forget3mfPayload() {
+    clearTimeout(payloadTimeout);
+    last3mfPayload = null;
+  }
+
+  function expire3mfPayload() {
+    clearTimeout(payloadTimeout);
+    payloadTimeout = setTimeout(forget3mfPayload, PREVIEW_IDLE_MS);
+  }
+
+  async function readPreview3mf(filePath, requestId, signal) {
+    // The WebSocket bridge and older preloads still return the full scene.
+    if (typeof window.electron.get3MFPreviewIfChanged !== 'function') {
+      return window.electron.parse3MFPreview(filePath, requestId);
+    }
+    const previous = last3mfPayload?.filePath === filePath ? last3mfPayload : null;
+    if (!previous) forget3mfPayload();
+    const result = await window.electron.get3MFPreviewIfChanged(filePath, requestId, previous?.revision || '');
+    signal.throwIfAborted();
+    forget3mfPayload();
+    if (result?.geometries) return result;
+    const json = result?.json;
+    if (result?.unchanged && previous && previous.revision === result.revision) {
+      last3mfPayload = previous;
+    } else if (result?.revision && json?.metadata?.generator === 'Simple3MFLoader' &&
+               Array.isArray(json.geometries)) {
+      let bytes = 0;
+      for (const { data } of json.geometries) {
+        for (const attr of [...Object.values(data.attributes), data.index]) {
+          bytes += attr?.array?.buffer?.byteLength ?? Infinity;
+        }
+      }
+      if (bytes <= MAX_REUSABLE_3MF_BYTES) {
+        last3mfPayload = { filePath, revision: result.revision, json };
+      }
+    }
+    if (last3mfPayload) {
+      // Both viewers abort their own controller when closed or superseded.
+      signal.addEventListener('abort', expire3mfPayload, { once: true });
+    }
+    return last3mfPayload?.json || json;
+  }
+  window.readPreview3mf = readPreview3mf;
+  window.addEventListener('pagehide', forget3mfPayload);
+
+  async function requestPreview3mf(filePath) {
+    const requestId = `${Date.now()}_${Math.random().toString(16).slice(2)}`;
+    preview3mfRequestId = requestId;
+    try {
+      return await readPreview3mf(filePath, requestId, previewLoadController.signal);
+    } finally {
+      if (preview3mfRequestId === requestId) preview3mfRequestId = null;
+    }
+  }
+
   async function showPreviewDialog(dialog, loadToken) {
     dialog.showModal();
     await new Promise(requestAnimationFrame);
@@ -556,22 +617,24 @@ console.log('[Preview] preview.js script loaded');
     hidePreviewPartPicker();
     updatePreviewSlicerButton();
 
-    if (!await showPreviewDialog(dialog, loadToken)) return;
-
-    hideImageOnlyPreview();
-    // Initialize Three.js scene
-    initPreviewScene();
-
-    // Load the model
     try {
+      // Run disk access and parsing alongside layout and WebGL preparation.
+      // Observe a rejection immediately, even if the dialog closes first.
+      const pending = getPreviewExtension(filePath) === '3mf'
+        ? requestPreview3mf(filePath).then(json => ({ json }), error => ({ error }))
+        : null;
+      if (!await showPreviewDialog(dialog, loadToken)) return;
+      hideImageOnlyPreview();
+      initPreviewScene();
       console.log('Starting model load...');
-      await loadPreviewModel(filePath, loadToken);
+      await loadPreviewModel(filePath, loadToken, pending);
       if (loadToken !== previewLoadToken) return;
       console.log('Model loaded successfully');
       loading.style.display = 'none';
       updatePreviewSlicerButton();
     } catch (error) {
       if (loadToken !== previewLoadToken) return;
+      if (preview3mfRequestId) window.electron.cancel3MFPreview?.(preview3mfRequestId);
       const message = error && error.message ? error.message : '';
       if (message === 'Preview cancelled' || message.includes('Preview cancelled')) {
         return;
@@ -597,6 +660,77 @@ console.log('[Preview] preview.js script loaded');
   window.openPreview = openPreview;
   window.openBundlePreview = openBundlePreview;
   console.log('[Preview] Exposed window.openPreview and window.openBundlePreview globally');
+
+  // Only the canvas renderer, environment and lights survive a quick close.
+  // Scenes, cameras, controls, picking state and model resources never do.
+  function takeIdleStudio() {
+    const studio = idleStudio;
+    if (studio) {
+      idleStudio = null;
+      clearTimeout(studio.timeout);
+      studio.renderer.domElement.removeEventListener('webglcontextlost', releaseIdleStudio);
+    }
+    return studio;
+  }
+
+  function disposeStudio(studio) {
+    studio.environment?.dispose();
+    studio.key?.dispose();
+    studio.renderer.dispose();
+  }
+
+  function releaseIdleStudio() {
+    const studio = takeIdleStudio();
+    if (studio) disposeStudio(studio);
+  }
+
+  window.addEventListener('pagehide', releaseIdleStudio);
+
+  function parkPreviewStudio() {
+    const studio = {
+      renderer: previewRenderer, environment: previewEnvTarget, ambient: previewAmbientLight,
+      hemi: previewHemiLight, key: previewKeyLight, fill: previewFillLight, back: previewBackLight
+    };
+    previewRenderer.domElement.removeEventListener('webglcontextrestored', restorePreviewContext);
+    if (!studio.back || previewRenderer.getContext().isContextLost()) {
+      disposeStudio(studio);
+      forget3mfPayload();
+    } else {
+      // Clear the preserved drawing buffer so a previous model cannot flash
+      // under the loading overlay. Drop references in Three's render lists.
+      previewRenderer.renderLists.dispose();
+      previewRenderer.setClearColor(0x000000, 0);
+      previewRenderer.clear();
+      previewRenderer.domElement.addEventListener('webglcontextlost', releaseIdleStudio);
+      studio.timeout = setTimeout(releaseIdleStudio, PREVIEW_IDLE_MS);
+      idleStudio = studio;
+    }
+    previewRenderer = null;
+    previewEnvTarget = null;
+  }
+
+  function restorePreviewContext() {
+    if (!previewRenderer || !previewScene) return;
+    previewEnvTarget?.dispose();
+    previewEnvTarget = null;
+    previewScene.environment = null;
+    createPreviewEnvironment();
+    invalidatePreviewScene();
+  }
+
+  function sizePreviewRenderer(width, height, fresh = false) {
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    if (!fresh && previewRenderer.getPixelRatio() === ratio) {
+      const size = previewRenderer.getSize(new THREE.Vector2());
+      if (size.x === width && size.y === height) return;
+    }
+    // A new renderer reads the previous canvas size in physical pixels.
+    // Setting the ratio separately would scale that Retina buffer twice.
+    previewRenderer.setDrawingBufferSize(width, height, ratio);
+    const style = previewRenderer.domElement.style;
+    style.width = width + 'px';
+    style.height = height + 'px';
+  }
 
   // Initialize Three.js scene
   function initPreviewScene() {
@@ -627,8 +761,12 @@ console.log('[Preview] preview.js script loaded');
     previewCamera.position.set(100, 100, 100);
     console.log('Camera created at:', previewCamera.position);
 
-    // Create renderer
-    previewRenderer = new THREE.WebGLRenderer({ 
+    let studio = takeIdleStudio();
+    if (studio && (studio.renderer.domElement !== canvas || studio.renderer.getContext().isContextLost())) {
+      disposeStudio(studio);
+      studio = null;
+    }
+    previewRenderer = studio?.renderer || new THREE.WebGLRenderer({
       canvas: canvas,
       antialias: true,
       alpha: true,
@@ -639,13 +777,12 @@ console.log('[Preview] preview.js script loaded');
     if (previewRenderer.debug) {
       previewRenderer.debug.checkShaderErrors = false;
     }
-    previewRenderer.setSize(width, height);
-    previewRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    sizePreviewRenderer(width, height, !studio);
     previewRenderer.setClearColor(0x000000, 0);
     previewRenderer.localClippingEnabled = true;
     previewRenderer.shadowMap.enabled = true;
     previewRenderer.shadowMap.autoUpdate = false;
-    canvas.addEventListener('webglcontextrestored', invalidatePreviewScene);
+    canvas.addEventListener('webglcontextrestored', restorePreviewContext);
     if (THREE.PCFSoftShadowMap) {
       previewRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
     }
@@ -658,13 +795,13 @@ console.log('[Preview] preview.js script loaded');
     }
     console.log('Renderer created, size:', width, 'x', height);
 
-    previewAmbientLight = new THREE.AmbientLight(0xffffff, 0.55);
+    previewAmbientLight = studio?.ambient || new THREE.AmbientLight(0xffffff, 0.55);
     previewScene.add(previewAmbientLight);
 
-    previewHemiLight = new THREE.HemisphereLight(0xf0f4ff, 0x2a2430, 0.35);
+    previewHemiLight = studio?.hemi || new THREE.HemisphereLight(0xf0f4ff, 0x2a2430, 0.35);
     previewScene.add(previewHemiLight);
 
-    previewKeyLight = new THREE.DirectionalLight(0xfff6ea, 1.0);
+    previewKeyLight = studio?.key || new THREE.DirectionalLight(0xfff6ea, 1.0);
     previewKeyLight.position.set(200, 240, 160);
     previewKeyLight.castShadow = true;
     previewKeyLight.shadow.mapSize.set(2048, 2048);
@@ -673,11 +810,11 @@ console.log('[Preview] preview.js script loaded');
     previewScene.add(previewKeyLight);
     previewScene.add(previewKeyLight.target);
 
-    previewFillLight = new THREE.DirectionalLight(0xc8d8ff, 0.45);
+    previewFillLight = studio?.fill || new THREE.DirectionalLight(0xc8d8ff, 0.45);
     previewFillLight.position.set(-220, 120, -160);
     previewScene.add(previewFillLight);
 
-    previewBackLight = new THREE.DirectionalLight(0xffffff, 0.35);
+    previewBackLight = studio?.back || new THREE.DirectionalLight(0xffffff, 0.35);
     previewBackLight.position.set(40, 80, -260);
     previewScene.add(previewBackLight);
 
@@ -685,7 +822,8 @@ console.log('[Preview] preview.js script loaded');
     previewTurntable.name = 'preview-turntable';
     previewScene.add(previewTurntable);
 
-    createPreviewEnvironment();
+    previewEnvTarget = studio?.environment || null;
+    if (!previewEnvTarget) createPreviewEnvironment();
     createStudioRig();
 
     previewWireframe = false;
@@ -757,6 +895,17 @@ console.log('[Preview] preview.js script loaded');
   }
 
   async function loadPreviewStlGeometry(filePath, signal) {
+    if (window.electron?.previewSTL) {
+      signal?.throwIfAborted();
+      try {
+        const data = await window.electron.previewSTL(filePath);
+        signal?.throwIfAborted();
+        if (data) return restoreStlGeometry(data);
+      } catch (error) {
+        if (signal?.aborted || error.message.includes('Preview cancelled')) throw error;
+        console.warn('Using STLLoader after native preview error:', error.message);
+      }
+    }
     let arrayBuffer = await loadLibraryFileBuffer(filePath, { signal });
     signal?.throwIfAborted();
     validateSTLBuffer(arrayBuffer);
@@ -802,9 +951,51 @@ console.log('[Preview] preview.js script loaded');
   }
   window.linearizeFilamentColors = linearizeFilamentColors;
 
+  // The desktop worker already produces the final indexed arrays. Three r128's
+  // JSON loader would allocate copies of all three buffers on every open.
+  function isTypedPreviewGeometry(geometry) {
+    const data = geometry?.data;
+    const { position, normal } = data?.attributes || {};
+    return geometry?.type === 'BufferGeometry' && !geometry.isInstancedBufferGeometry &&
+      data?.index?.array instanceof Uint32Array &&
+      position?.array instanceof Float32Array && normal?.array instanceof Float32Array &&
+      position.itemSize === 3 && normal.itemSize === 3 &&
+      Object.keys(data.attributes).length === 2 &&
+      Object.keys(data).every(key => key === 'attributes' || key === 'index' || key === 'groups');
+  }
+
+  function loadTypedPreviewGeometries(geometries) {
+    const result = Object.create(null);
+    for (const { uuid, data, name, userData } of geometries) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.uuid = uuid;
+      if (name) geometry.name = name;
+      if (userData) geometry.userData = { ...userData };
+      geometry.setIndex(new THREE.BufferAttribute(data.index.array, 1));
+      for (const [key, attr] of Object.entries(data.attributes)) {
+        geometry.setAttribute(key, new THREE.BufferAttribute(attr.array, attr.itemSize));
+      }
+      for (const group of data.groups || []) {
+        geometry.addGroup(group.start, group.count, group.materialIndex);
+      }
+      result[uuid] = geometry;
+    }
+    return result;
+  }
+
   function createPreview3mfObject(json) {
     normalizePreview3mfGeometryArrays(json);
-    const object = new THREE.ObjectLoader().parse(json);
+    const loader = new THREE.ObjectLoader();
+    if (json?.metadata?.generator === 'Simple3MFLoader' &&
+        Array.isArray(json.geometries) && json.geometries.every(isTypedPreviewGeometry)) {
+      loader.parseGeometries = loadTypedPreviewGeometries;
+    }
+    // ObjectLoader adopts userData by reference. Studio writes original
+    // materials there, so never give it metadata owned by the retained scene.
+    const source = last3mfPayload?.json === json
+      ? { ...json, object: structuredClone(json.object), materials: structuredClone(json.materials) }
+      : json;
+    const object = loader.parse(source);
     if (!object) throw new Error('Failed to parse 3MF preview');
     linearizeFilamentColors(object);
     return object;
@@ -1005,7 +1196,7 @@ console.log('[Preview] preview.js script loaded');
     });
   }
 
-  async function createPreviewObjectFromPath(filePath, loadToken) {
+  async function createPreviewObjectFromPath(filePath, loadToken, pending3mf) {
     if (loadToken !== previewLoadToken) {
       throw new Error('Preview cancelled');
     }
@@ -1094,11 +1285,12 @@ console.log('[Preview] preview.js script loaded');
         'Loading 3MF file...\nThis could take time for larger files.';
     }
 
-    preview3mfRequestId = `${Date.now()}_${Math.random().toString(16).slice(2)}`;
-    const json = await window.electron.parse3MFPreview(filePath, preview3mfRequestId);
+    const result = pending3mf ? await pending3mf : { json: await requestPreview3mf(filePath) };
     if (loadToken !== previewLoadToken) {
       throw new Error('Preview cancelled');
     }
+    if (result.error) throw result.error;
+    const json = result.json;
 
     if (!json) {
       throw new Error('Failed to load 3MF file');
@@ -1147,7 +1339,7 @@ console.log('[Preview] preview.js script loaded');
   }
 
   // Load preview model
-  async function loadPreviewModel(filePath, loadToken) {
+  async function loadPreviewModel(filePath, loadToken, pending3mf) {
     const ext = getPreviewExtension(filePath);
     const fileType = document.getElementById('preview-file-type');
 
@@ -1164,7 +1356,11 @@ console.log('[Preview] preview.js script loaded');
       throw new Error('Preview not available for this file type. Only STL, 3MF, OBJ, PLY, STEP, IGES, and LYS models can be previewed in 3D.');
     }
 
-    const object = await createPreviewObjectFromPath(filePath, loadToken);
+    const object = await createPreviewObjectFromPath(filePath, loadToken, pending3mf);
+    if (loadToken !== previewLoadToken) {
+      if (object?.isObject3D) disposeObject3D(object);
+      return;
+    }
     if (object && object.__imageOnlyPreview) {
       showImageOnlyPreview(object.dataUrl, object.label);
       previewModel = null;
@@ -2330,7 +2526,7 @@ console.log('[Preview] preview.js script loaded');
     let meshCount = 0;
     previewModel.traverse((child) => {
       if (!child.isMesh || !child.geometry || meshCount > 12) return;
-      if ((child.geometry.attributes.position?.count || 0) > 80000) return;
+      if (child.geometry.userData?.previewDenseSource || (child.geometry.attributes.position?.count || 0) > 80000) return;
       meshCount += 1;
       try {
         const edges = new THREE.EdgesGeometry(child.geometry, 25);
@@ -2705,7 +2901,7 @@ console.log('[Preview] preview.js script loaded');
     if (!width || !height) return;
     previewCamera.aspect = width / height;
     previewCamera.updateProjectionMatrix();
-    previewRenderer.setSize(width, height);
+    sizePreviewRenderer(width, height);
     requestPreviewFrame();
   }
 
@@ -2735,44 +2931,26 @@ console.log('[Preview] preview.js script loaded');
     // Remove resize listener
     window.removeEventListener('resize', onPreviewResize);
 
-    if (previewEnvTarget) {
-      previewEnvTarget.dispose();
-      previewEnvTarget = null;
-    }
     if (previewGradientTexture) {
       previewGradientTexture.dispose();
       previewGradientTexture = null;
     }
 
-    // Dispose of Three.js objects
+    disposeFaceHighlight();
+    if (previewReflection) {
+      previewReflection.parent?.remove(previewReflection);
+      disposeReflection(previewReflection);
+    }
+    // Dispose of Three.js objects, including grid and edge line buffers.
     if (previewScene) {
-      if (previewModel) {
-        previewModel.parent?.remove(previewModel);
-        disposeObject3D(previewModel);
-        previewModel = null;
-      }
-      previewScene.traverse((child) => {
-        if (child.isMesh) {
-          if (child.geometry) child.geometry.dispose();
-          if (child.material) {
-            if (Array.isArray(child.material)) {
-              child.material.forEach((mat) => mat.dispose());
-            } else {
-              child.material.dispose();
-            }
-          }
-        }
-      });
+      disposeObject3D(previewScene);
+      previewModel = null;
       while (previewScene.children.length > 0) {
         previewScene.remove(previewScene.children[0]);
       }
     }
 
-    if (previewRenderer) {
-      previewRenderer.domElement.removeEventListener('webglcontextrestored', invalidatePreviewScene);
-      previewRenderer.dispose();
-      previewRenderer = null;
-    }
+    if (previewRenderer) parkPreviewStudio();
 
     if (previewControls) {
       previewControls.removeEventListener('change', onPreviewCameraChange);
@@ -2798,7 +2976,7 @@ console.log('[Preview] preview.js script loaded');
     previewCameraMoving = false;
     previewAutoRotate = false;
     turntablePointer = null;
-    disposeFaceHighlight();
+    previewPickStart = null;
     previewRestPose = null;
     setSitOnFaceMode(false);
   }

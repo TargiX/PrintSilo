@@ -265,7 +265,7 @@ async function calculateFileHash(filePath) {
   });
 }
 
-async function scanDirectory(directoryPath, maxFileSize, enableZipArchives = false, scanExtensions = null, excludeDirectories = null) {
+async function scanDirectory(directoryPath, maxFileSize, enableZipArchives = false, scanExtensions = null, excludeDirectories = null, snapshot = null, focusPaths = null) {
   await assertScanRootReadable(directoryPath);
 
   const files = [];
@@ -312,10 +312,51 @@ async function scanDirectory(directoryPath, maxFileSize, enableZipArchives = fal
 
   // Use a simple queue system
   const excludedDirs = compileExcludeDirs(excludeDirectories, directoryPath);
-  const queue = [{ type: 'dir', path: directoryPath }];
+  const queue = [];
+  if (!focusPaths) queue.push({ type: 'dir', path: directoryPath });
+  else {
+    const accepted = [];
+    for (const file of focusPaths.slice().sort((a,b) => a.length - b.length)) {
+      const relative = path.relative(directoryPath, file);
+      if (!relative || relative === '..' || relative.startsWith('../') || path.isAbsolute(relative) ||
+          isExcludedDir(file, excludedDirs) || accepted.some(dir => file.startsWith(dir + path.sep))) continue;
+      const segments = relative.split(path.sep);
+      const name = segments.pop();
+      if (segments.some(segment => shouldSkipDirectoryName(segment, scanExcludeNames))) continue;
+      const stat = await fs.promises.lstat(file);
+      if (stat.isDirectory() && !shouldSkipDirectoryName(name, scanExcludeNames)) {
+        accepted.push(file);
+        queue.push({ type: 'dir', path: file });
+      } else if (stat.isFile() && shouldQueueFile(name)) queue.push({ type: 'file', path: file, name });
+    }
+  }
   let head = 0;
   let incomplete = false;
   const seenDirs = new Set();
+  const previous = snapshot?.previous ? require('node:v8').deserialize(snapshot.previous) : null;
+  let listing = snapshot ? new Map() : null;
+  let reusedDirs = 0, recordedEntries = 0;
+  // Directory times describe names only. Always stat model files (even on
+  // a hit), and never trust a mount with a coarse or recently updated clock.
+  async function listDirectory(dir) {
+    if (!listing) return fs.promises.readdir(dir, { withFileTypes: true });
+    const stat = await fs.promises.stat(dir);
+    const key = [stat.dev, stat.ino, stat.mtimeMs, stat.ctimeMs, stat.size].join(':');
+    const saved = previous?.get(dir);
+    const stable = stat.ino && stat.mtimeMs % 1000 && Date.now() - stat.mtimeMs > 5000;
+    let entries;
+    if (stable && saved?.key === key) {
+      reusedDirs++;
+      entries = saved.entries;
+    } else {
+      const items = await fs.promises.readdir(dir, { withFileTypes: true });
+      entries = items.map(item => [item.name, item.isDirectory()]);
+    }
+    recordedEntries += entries.length;
+    if (recordedEntries > 250000 || seenDirs.size > 50000) listing = null;
+    else if (stable) listing?.set(dir, { key, entries });
+    return entries;
+  }
   let activeOps = 0;
 
   // Promise to signal completion
@@ -370,12 +411,13 @@ async function scanDirectory(directoryPath, maxFileSize, enableZipArchives = fal
     seenDirs.add(dirPath);
 
     try {
-      const entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
+      const entries = await listDirectory(dirPath);
       for (const entry of entries) {
-        const fullPath = path.join(dirPath, entry.name);
+        const [name, directory] = Array.isArray(entry) ? entry : [entry.name, entry.isDirectory()];
+        const fullPath = path.join(dirPath, name);
 
-        if (entry.isDirectory()) {
-          if (shouldSkipDirectoryName(entry.name, scanExcludeNames)) {
+        if (directory) {
+          if (shouldSkipDirectoryName(name, scanExcludeNames)) {
             continue;
           }
           // Prioritize files over directories to keep memory usage lower?
@@ -385,8 +427,8 @@ async function scanDirectory(directoryPath, maxFileSize, enableZipArchives = fal
           // Only queue model-like files (and zips when enabled). Queuing every file caused
           // millions of async processFile() calls on large trees even when stat() was skipped.
           reportTraversedFile();
-          if (shouldQueueFile(entry.name)) {
-            queue.push({ type: 'file', path: fullPath, name: entry.name });
+          if (shouldQueueFile(name)) {
+            queue.push({ type: 'file', path: fullPath, name });
           }
         }
       }
@@ -460,7 +502,13 @@ async function scanDirectory(directoryPath, maxFileSize, enableZipArchives = fal
   // Start processing
   processNext();
 
-  return donePromise;
+  const result = await donePromise;
+  if (snapshot && !result.incomplete) {
+    // Keep the directory manifest opaque on the main thread.
+    result.listing = listing && require('node:v8').serialize(listing);
+    result.reusedDirs = reusedDirs;
+  }
+  return result;
 }
 
 async function scanZipFile(zipPath, maxFileSize, extSet, archiveMtime) {
@@ -519,7 +567,57 @@ async function scanZipFile(zipPath, maxFileSize, extSet, archiveMtime) {
   return { files, skippedDueToSize };
 }
 
-parentPort.on('message', async ({ directoryPath, maxFileSize, enableZipArchives, scanExtensions, excludeFolderNames, excludeDirectories, nodeModulesPath: passedNodeModulesPath }) => {
+// Only read-only lookups may overlap a native walk. Never ingest until the
+// footer AND a successful exit, including when a mount drops mid-stream.
+async function nativeWalk(executable, root, maxSize, extensions, streaming) {
+  const args = [root, extensions.join(','), ...require('./scan-skip').SYSTEM_DIR_NAMES, ...scanExcludeNames];
+  const child = require('node:child_process').spawn(executable, args, {timeout:300000});
+  const exit = new Promise(resolve => {
+    child.once('error', () => resolve(false));
+    child.once('close', code => resolve(code === 0));
+  });
+  child.stderr.on('data', chunk => {
+    const processed = Number(String(chunk).trim().split('\n').pop());
+    if (Number.isSafeInteger(processed)) parentPort.postMessage({type:'progress',processed});
+  });
+  let data = Buffer.alloc(0), totalFiles, skippedDueToSize = 0, bytes = 0;
+  const files = [];
+  function flush() {
+    parentPort.postMessage({type: streaming ? 'stage' : 'batch', files:files.splice(0,1000)});
+  }
+  try {
+    for await (const chunk of child.stdout) {
+      bytes += chunk.length;
+      if (bytes > 64 * 1024 * 1024 + 12) throw Error('Manifest too large');
+      data = data.length ? Buffer.concat([data,chunk]) : chunk;
+      let i = 0;
+      while (data.length - i >= 4) {
+        const n = data.readUInt32LE(i);
+        if (n === 0) break;
+        if (n > 65536) throw Error('Invalid path length');
+        if (data.length - i < n + 20) break;
+        const filePath = data.toString('utf8',i+4,i+4+n);
+        const size = Number(data.readBigUInt64LE(i+n+4));
+        const mtime = new Date(Number(data.readBigUInt64LE(i+n+12)));
+        i += n+20;
+        if (size > maxSize) { skippedDueToSize++; continue; }
+        files.push({filePath,fileName:path.basename(filePath),size,mtime,hash:null,isZipArchive:false});
+        if (streaming && files.length === 1000) flush();
+      }
+      data = data.subarray(i);
+    }
+    if (!await exit || data.length !== 12 || data.readUInt32LE(0)) throw Error('Incomplete manifest');
+    totalFiles = Number(data.readBigUInt64LE(4));
+    while (files.length) flush();
+    return {files:[],totalFiles,skippedDueToSize,incomplete:false,engine:'rust'};
+  } catch (err) {
+    child.kill();
+    if (streaming) parentPort.postMessage({type:'discard'});
+    throw err;
+  }
+}
+
+parentPort.on('message', async ({ streaming, focusPaths, nativeScanner, snapshot, directoryPath, maxFileSize, enableZipArchives, scanExtensions, excludeFolderNames, excludeDirectories, nodeModulesPath: passedNodeModulesPath }) => {
   scanExcludeNames = normalizeExcludeNames(excludeFolderNames);
   // Set the node_modules path if provided
   if (passedNodeModulesPath) {
@@ -544,7 +642,14 @@ parentPort.on('message', async ({ directoryPath, maxFileSize, enableZipArchives,
     }
   }
   try {
-    const result = await scanDirectory(directoryPath, maxFileSize, enableZipArchives, extList, excludeDirectories);
+    let result;
+    if (nativeScanner && !enableZipArchives && !excludeDirectories?.length &&
+        path.isAbsolute(directoryPath) && extList.every(ext => /^\.[a-z0-9]+$/.test(ext))) {
+      await assertScanRootReadable(directoryPath);
+      try { result = await nativeWalk(nativeScanner, path.resolve(directoryPath), maxFileSize, extList, streaming); }
+      catch (err) { console.warn('Native scan failed, retrying with JS:', err.code || err.message); }
+    }
+    if (!result) result = await scanDirectory(directoryPath, maxFileSize, enableZipArchives, extList, excludeDirectories, snapshot, focusPaths);
     parentPort.postMessage({ type: 'done', result });
   } catch (error) {
     parentPort.postMessage({ type: 'error', error: error.message });

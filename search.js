@@ -214,6 +214,31 @@ async function getCombinedFilteredModels(overrides = {}, query = libraryQuerySna
   if (overrides.offset != null) filters.offset = overrides.offset;
 
   try {
+    if (filters.progressive && window.electron.catalogPage && !window._catalogCompatibility) {
+      try {
+        const outline = filters.offset > 0 && !libraryFiltersAreActive(query) && !!window.electron.catalogDetails;
+        if (!window.electron.catalogFast) return JSON.parse(await window.electron.catalogPage(filters, outline));
+        const result = await window.electron.catalogFast(filters, outline);
+        if (typeof result === 'string') return JSON.parse(result);
+        if (result.front || result.cards) {
+          const rows = JSON.parse(result.page);
+          (result.cards || JSON.parse(result.front)).forEach(({id,filePath,image,index},i) => {
+            const row = rows[index ?? i];
+            if (row?.id === id && row.filePath === filePath && image?.startsWith('data:image/'))
+              window.setCachedPrimaryThumbnail?.(filePath,image);
+          });
+          return rows;
+        }
+        return JSON.parse(result.tuples).map(([id,filePath,fileName,parentModel,bundleKey,bundleLabel,bundleKind,
+          printed,designer,license,source,rating,favorite,isNew,size,_outline]) => ({
+          id,filePath,fileName,parentModel,bundleKey,bundleLabel,bundleKind,
+          printed,designer,license,source,rating,favorite,isNew,size,_outline
+        }));
+      } catch (err) {
+        console.warn('Using full catalog rows:', err.message);
+        window._catalogCompatibility = true;
+      }
+    }
     const models = await window.electron.getModelsFiltered(filters);
     return models;
   } catch (error) {
@@ -393,18 +418,61 @@ async function performCombinedSearch(options) {
         // Larger local IPC batches amortize the round trip. Keep browser responses small.
         const desktop = window.electron.isServerMode && !(await window.electron.isServerMode().catch(() => true));
         if (searchGeneration !== myGeneration) return;
-        const chunkSize = desktop ? 2400 : 1200;
+        const chunkSize = desktop ? (window.electron.catalogPage ? 8000 : 2400) : 1200;
+        // Give the first screen time to decode covers before filling the outline.
+        if (desktop && window.electron.catalogPage && !filtersActive) {
+          await new Promise(resolve => {
+            let frame;
+            const start = performance.now();
+            const timer = setTimeout(finish, 185);
+            // Stop early only when the visible first screen has actually loaded.
+            function inspect() {
+              if (performance.now() - start >= 110) {
+                const grid = document.querySelector('.file-grid');
+                if (!grid || grid.scrollTop > 0) return finish();
+                const bounds = grid.getBoundingClientRect();
+                const cards = Array.from(grid.querySelectorAll('.file-item,.file-item-list')).filter(el => {
+                  const r = el.getBoundingClientRect();
+                  return r.width && r.bottom > bounds.top && r.top < bounds.bottom;
+                });
+                if (cards.length && cards.every(el => {
+                  const img = el.querySelector('.thumbnail-container img,.parent-model-group-thumbnail img');
+                  return img?.complete && img.naturalWidth && !/3d[.]png|placeholder/i.test(img.src.slice(0,100));
+                })) return finish();
+              }
+              frame = requestAnimationFrame(inspect);
+            }
+            frame = requestAnimationFrame(inspect);
+            function finish() {
+              cancelAnimationFrame(frame);
+              clearTimeout(timer);
+              window.removeEventListener('wheel',finish);
+              resolve();
+            }
+            window.addEventListener('wheel',finish,{once:true,passive:true});
+          });
+          if (searchGeneration !== myGeneration) return;
+        }
         const acc = filteredModels.slice();
         const grid = document.querySelector(".file-grid");
+        const fast = desktop && window.electron.catalogFast && !filtersActive && !preserveScroll;
+        let pending;
         let offset = acc.length;
         while (true) {
-          const chunk = await getCombinedFilteredModels({ limit: chunkSize, offset }, query);
+          const current = pending || getCombinedFilteredModels({ limit: chunkSize, offset }, query);
+          pending = fast && !window._catalogCompatibility
+            ? getCombinedFilteredModels({ limit: chunkSize, offset: offset + chunkSize }, query) : null;
+          pending?.catch(() => {}); // An abandoned page after cancellation has no consumer.
+          const chunk = await current;
           if (searchGeneration !== myGeneration) return;
           if (!chunk || chunk.length === 0) break;
           acc.push(...chunk);
           offset += chunk.length;
           const done = chunk.length < chunkSize;
-          if (!holdProgressivePage(preserveScroll, acc.length, shownCount, done) &&
+          if (fast && done) await window.prepareGridGroups?.(acc);
+          if (searchGeneration !== myGeneration) return;
+          if ((!fast || done || grid?.scrollTop > 0 || Date.now() - lastPaint > 750) &&
+              !holdProgressivePage(preserveScroll, acc.length, shownCount, done) &&
               (!window.gridRefresh?.shouldPaintPage ||
                 window.gridRefresh.shouldPaintPage(renderedCount, acc.length, done, Date.now() - lastPaint, grid))) {
             updateFilterIndicator(acc.length);
@@ -412,7 +480,11 @@ async function performCombinedSearch(options) {
             await renderPage(done ? acc : acc.slice(), done);
           }
           if (done || searchGeneration !== myGeneration) break;
-          await yieldForProgressiveLibraryLoad();
+          // Yield between IPC calls. An idle deadline after every page can add
+          // hundreds of milliseconds even when there is no input to service.
+          if (desktop && window.electron.catalogPage && !navigator.scheduling?.isInputPending?.())
+            await new Promise(resolve => setTimeout(resolve, 0));
+          else await yieldForProgressiveLibraryLoad();
         }
         if (searchGeneration !== myGeneration) return;
         if (renderedCount !== acc.length) {

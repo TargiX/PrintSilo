@@ -199,7 +199,35 @@
   /* ---------- Saving and closing ---------- */
   const run = (s) => new Promise((done) => { s.done = done; $(s.save).click(); });
 
+  let cacheRequest = 0;
+  async function refreshPreviewDisk(action) {
+    const select = $('preview-disk-limit');
+    if (!select) return;
+    const status = $('preview-disk-usage');
+    const id = ++cacheRequest;
+    const button = $('preview-disk-clear');
+    button.disabled = true;
+    try {
+      const info = await window.electron.previewDisk(action, Number(select.value));
+      if (id !== cacheRequest) return;
+      if (action !== 'clear') select.value = select.dataset.saved = String(info.limit / 1e9);
+      select.disabled = false;
+      status.textContent = ' ' + (info.used / 1e6).toFixed(1) + ' MB used';
+    } catch (error) {
+      status.textContent = ' ' + error.message;
+      if (action === 'save') throw error;
+    } finally {
+      if (id === cacheRequest) button.disabled = false;
+    }
+  }
+  function clearPreviewDisk() { return refreshPreviewDisk('clear'); }
+
   async function save() {
+    const select = $('preview-disk-limit');
+    if (select && !select.disabled && select.value !== select.dataset.saved) {
+      try { await refreshPreviewDisk('save'); }
+      catch (err) { window.alert(err.message); return; }
+    }
     const others = SECTIONS.filter((s) => s !== current && changed(s) && !$(s.save).hidden);
     const queue = others.length && !changed(current) ? others : [current, ...others];
     saving = true;
@@ -227,6 +255,8 @@
     wanted = null;
     saving = false;
     maxSize = null;
+    cacheRequest++;
+    if ($('preview-disk-limit')) $('preview-disk-limit').disabled = true;
     PERFORMANCE.done = null;
     SECTIONS.forEach((s) => {
       if (!s.el) return;
@@ -306,6 +336,22 @@
     size.querySelector('label').textContent = 'Skip files larger than, MB';
     size.querySelector('.setting-description').remove();
     large.append(heading('Large files'), size);
+    if (window.electron?.previewDisk) {
+      const cache = document.createElement('div');
+      cache.className = 'setting-item';
+      cache.innerHTML = `
+        <label for="preview-disk-limit">Local preview cache</label>
+        <select id="preview-disk-limit" disabled>
+          <option value="0">Off</option><option value="1">1 GB</option>
+          <option value="2" selected>2 GB (default)</option>
+          <option value="5">5 GB</option><option value="10">10 GB</option>
+        </select>
+        <p class="setting-description">Grid snapshots, generated covers and STL and 3MF previews share this limit. Older entries are removed first. Turning this off clears the disk cache.</p>
+        <button type="button" class="secondary-button" id="preview-disk-clear">Clear cache</button>
+        <span id="preview-disk-usage" role="status"></span>`;
+      large.append(heading('Storage'), cache);
+      cache.querySelector('#preview-disk-clear')?.addEventListener('click', clearPreviewDisk);
+    }
     files.querySelector('.settings-group:has(#scan-exclude-folders)').before(large);
 
     const ai = body('ai-config-dialog');
@@ -373,6 +419,7 @@
     });
     PERFORMANCE.host.onShow = async () => {
       if (maxSize !== null) return;
+      refreshPreviewDisk('status');
       const stored = await window.electron.getSetting('maxFileSizeMB').catch(() => null);
       maxSize = String(stored || '50');
       $('max-file-size').value = maxSize;

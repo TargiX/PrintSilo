@@ -2,7 +2,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const JSZip = require('jszip');
 
 function safePublicOrigin(value) {
   const url = new URL(String(value || ''));
@@ -195,6 +194,7 @@ async function buildHelperBundle({ appDir, origin, insecure }) {
   const protocolJs = fs.readFileSync(path.join(appDir, 'slicer-protocol.js'));
   const launchJs = fs.readFileSync(path.join(appDir, 'slicer-launch.js'));
   const shell = unixInstaller();
+  const JSZip = require('jszip');
   const zip = new JSZip();
   zip.file('printventory-helper.js', helperJs);
   zip.file('slicer-protocol.js', protocolJs);
