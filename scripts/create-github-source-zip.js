@@ -122,6 +122,9 @@ async function main() {
   const scriptFiles = [];
   walkDirFiles(path.join(projectRoot, 'scripts'), 'scripts', scriptFiles);
   scriptFiles.forEach((r) => paths.add(r));
+  const docFiles = [];
+  walkDirFiles(path.join(projectRoot, 'docs'), 'docs', docFiles);
+  docFiles.forEach((r) => paths.add(r));
 
   const missing = [];
   const toZip = [];
